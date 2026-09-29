@@ -15,7 +15,11 @@ export {
   type KeywordHandler,
   type KeywordHandlers,
 } from './semantics/expression-elaboration.js'
-export { isExpression, type Expression } from './semantics/expression.js'
+export {
+  isExpression,
+  operandsOf,
+  type Expression,
+} from './semantics/expression.js'
 export {
   makeApplyExpression,
   readApplyExpression,
@@ -82,10 +86,12 @@ export {
   readUnionExpression,
   type UnionExpression,
 } from './semantics/expressions/union-expression.js'
+export { freeNamesOf, noNames } from './semantics/free-names.js'
 export {
   isFunctionNode,
   makeFunctionNodeFromDefinition,
   makeNativeFunctionNode,
+  withSerialization,
   type FunctionNode,
 } from './semantics/function-node.js'
 export { isSemanticGraph } from './semantics/is-semantic-graph.js'

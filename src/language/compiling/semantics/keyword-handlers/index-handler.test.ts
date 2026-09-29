@@ -172,3 +172,101 @@ compileToInlinePlz('indexing an object through its own name, statically', [
     either.makeRight('{ c: { p: :c.q, q: :c.p } }'),
   ],
 ])
+
+compileToInlinePlz('functions moved by indexes, statically', [
+  [
+    `{
+      a: { f: (n: :Integer) => :f }
+      g: :a.f
+    }`,
+    either.makeRight(`{
+      a: { f: (n: :Integer) => :f }
+      g: :a.f
+    }`),
+  ],
+  [
+    `{
+      g: {
+        f: (n: :Integer) => :n
+        closure: (n: :Integer) => :f(:n)
+      }.closure
+    }`,
+    either.makeRight(`{
+      g: {
+        f: (n: :Integer) => :n
+        closure: (n: :Integer) => :f(:n)
+      }.closure
+    }`),
+  ],
+  [
+    `{
+      a: {
+        f: (n: :Integer) => inner
+        g: (n: :Integer) => :f(:n)
+      }
+      h: :a.g
+    }`,
+    either.makeRight(`{
+      a: {
+        f: (n: :Integer) => inner
+        g: (n: :Integer) => :f(:n)
+      }
+      h: :a.g
+    }`),
+  ],
+])
+
+compileAndRun('functions moved by indexes', [
+  [
+    `{
+      a: {
+        f: (n: :Integer) => @if { :n > 0, then: :f(:n - 1), else: done }
+      }
+      g: :a.f
+      main: @runtime { context => :g(3) }
+    }.main`,
+    either.makeRight('done'),
+  ],
+  [
+    `{
+      a: {
+        f: (b: :Something) => inner
+        g: (b: :Something) => :f(:b)
+      }
+      f: (b: :Something) => outer
+      h: :a.g
+      main: @runtime { context => :h(:context) }
+    }.main`,
+    either.makeRight('inner'),
+  ],
+  [
+    `{
+      f: (a: :Something) => outer
+      b: { g: (a: :Something) => :f(:a) }
+      c: {
+        f: (a: :Something) => inner
+        h: :b.g
+      }
+      main: @runtime { context => :c.h(:context) }
+    }.main`,
+    either.makeRight('outer'),
+  ],
+  [
+    `{
+      a: { b: { c: 1, f: (n: :Integer) => :b.c } }
+      g: :a.b.f
+      main: @runtime { context => :g(5) }
+    }.main`,
+    either.makeRight('1'),
+  ],
+  [
+    `{
+      add2: {
+        f: (n: :Integer) => :n + 1
+        closure: (n: :Integer) => :f(:f(:n))
+      }.closure
+      main: @runtime { context => :add2(5) }
+    }.main`,
+    either.makeRight('7'),
+  ],
+])

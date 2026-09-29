@@ -1,6 +1,7 @@
 import either from '@matt.kantor/either'
 import assert from 'node:assert'
 import {
+  compileToInlinePlz,
   compileWithoutSpans,
   parseAndCompileAndRun,
   testCases,
@@ -409,5 +410,43 @@ testCases(parseAndCompileAndRun, input => `running \`${input}\``)(
         assert.deepEqual(output.value, toSyntaxTree('1'))
       },
     ],
+    [
+      `{
+        a: { f: b => inner, g: b => :f(:b) }
+        main: @runtime { context => :a.g(:context) }
+      }.main`,
+      either.makeRight('inner'),
+    ],
+    [
+      `{
+        main: @runtime { context =>
+          { f: a => inner, g: a => :f(:a) }.g(:context)
+        }
+      }.main`,
+      either.makeRight('inner'),
+    ],
   ],
 )
+
+compileToInlinePlz('residual applications of indexed functions', [
+  [
+    `{
+      a: { f: b => inner, g: b => :f(:b) }
+      c: @runtime { context => :a.g(:context) }
+    }`,
+    either.makeRight(`{
+      a: { f: b => inner, g: b => :f(:b) }
+      c: @runtime { context => :a.g(:context) }
+    }`),
+  ],
+  [
+    `{
+      a: { f: (n: :Integer) => :a.f(:n) }
+      g: (n: :Integer) => :a.f(:n)
+    }`,
+    either.makeRight(`{
+      a: { f: (n: :Integer) => :a.f(:n) }
+      g: (n: :Integer) => :a.f(:n)
+    }`),
+  ],
+])
