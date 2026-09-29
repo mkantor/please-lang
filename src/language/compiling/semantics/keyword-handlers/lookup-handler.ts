@@ -8,6 +8,7 @@ import {
   isObjectNode,
   lookup,
   matchSemanticGraph,
+  operandsOf,
   readApplyExpression,
   readFunctionExpression,
   readHoleExpression,
@@ -17,6 +18,7 @@ import {
   type ExpressionContext,
   type SemanticGraph,
 } from '../../../semantics.js'
+import { asMovedValue, isObjectOfIndex } from '../moved-values.js'
 
 export const lookupKeywordHandler = (
   expression: Expression,
@@ -34,7 +36,7 @@ export const lookupKeywordHandler = (
                   kind: 'invalidExpression',
                   message: `cannot find a value for \`${stringifySemanticGraphForEndUser(expression)}\``,
                 }),
-              some: ({ foundValue }) =>
+              some: ({ foundValue, foundLocation }) =>
                 either.makeRight(
                   either.match(readHoleExpression(foundValue), {
                     // `@hole`s are kept as `@lookup`s rather than being inlined as
@@ -50,7 +52,12 @@ export const lookupKeywordHandler = (
                         )
                       ) ?
                         expression
-                      : foundValue,
+                      : isObjectOfIndex(context) ? foundValue
+                      : asMovedValue(foundValue, {
+                          reference: expression,
+                          origin: foundLocation,
+                          context,
+                        }),
                   }),
                 ),
             }),
@@ -124,8 +131,3 @@ const mentionsOwnFunction =
               ),
         }),
     })
-
-const operandsOf = (expression: Expression): readonly SemanticGraph[] => {
-  const operands = expression[1]
-  return typeof operands === 'object' ? Object.values(operands) : []
-}

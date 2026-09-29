@@ -25,6 +25,7 @@ import {
   typeKeyPathFromObjectNode,
   type TypeKeyPath,
 } from '../../../semantics/type-system.js'
+import { asMovedValue, type Origin } from '../moved-values.js'
 
 const checkKeyPathExistsInType = (
   object: SemanticGraph,
@@ -76,10 +77,19 @@ export const indexKeywordHandler = (
         const {
           1: { object: objectOperand, query },
         } = indexExpression
-        const object = dereferenced(objectOperand, {
+        const objectContext = {
           ...context,
           location: [...context.location, '1', 'object'],
-        })
+        }
+        const { value: object } = dereferenced(objectOperand, objectContext)
+        // What a `@lookup` here finds isn't moved (see `isObjectOfIndex`).
+        const { origin: objectOrigin } = dereferenced(
+          option.match(objectLookupOf(unelaboratedExpression), {
+            none: _ => objectOperand,
+            some: objectLookup => objectLookup,
+          }),
+          objectContext,
+        )
         return either.flatMap(
           typeKeyPathFromObjectNode(query, {
             ...context,
@@ -120,7 +130,26 @@ export const indexKeywordHandler = (
                             )}\` not found`,
                           }),
                         ),
-                      some: either.makeRight,
+                      some: foundValue =>
+                        either.makeRight(
+                          (
+                            !typeKeyPath.every(
+                              component => typeof component === 'string',
+                            )
+                          ) ?
+                            foundValue
+                          : asMovedValue(foundValue, {
+                              reference: residualIndexExpression(
+                                unelaboratedExpression,
+                                indexExpression,
+                              ),
+                              origin:
+                                objectOrigin === 'prelude' ? 'prelude' : (
+                                  [...objectOrigin, ...typeKeyPath]
+                                ),
+                              context,
+                            }),
+                        ),
                     },
                   ),
             )
@@ -129,26 +158,47 @@ export const indexKeywordHandler = (
       }),
   )
 
+export const isReference = (node: SemanticGraph): boolean =>
+  either.match(readLookupExpression(node), {
+    left: _ =>
+      either.match(readIndexExpression(node), {
+        left: _ => false,
+        right: ({ 1: { object, query } }) =>
+          isReference(object) && !containsAnyUnelaboratedNodes(query),
+      }),
+    right: _ => true,
+  })
+
+type Dereferenced = {
+  readonly value: SemanticGraph
+  readonly origin: Origin
+}
+
 /**
  * The value `object` refers to, if it's a `@lookup` which stayed a reference
- * (see `lookupKeywordHandler`).
+ * (see `lookupKeywordHandler`), along with where it was found.
  */
 const dereferenced = (
   object: SemanticGraph,
   context: ExpressionContext,
-): SemanticGraph =>
-  either.match(readLookupExpression(object), {
-    left: _ => object,
+): Dereferenced => {
+  const asItIs: Dereferenced = { value: object, origin: context.location }
+  return either.match(readLookupExpression(object), {
+    left: _ => asItIs,
     right: ({ 1: { key } }) =>
       either.match(lookup({ key, context }), {
-        left: _ => object,
+        left: _ => asItIs,
         right: foundBinding =>
           option.match(foundBinding, {
-            none: _ => object,
-            some: ({ foundValue }) => foundValue,
+            none: _ => asItIs,
+            some: ({ foundValue, foundLocation }) => ({
+              value: foundValue,
+              origin: foundLocation,
+            }),
           }),
       }),
   })
+}
 
 const isElaboratedAlong = (
   object: SemanticGraph,
@@ -188,17 +238,6 @@ const isElaboratedButForReferences = (node: SemanticGraph): boolean =>
   (isObjectNode(node) && !isExpression(node) ?
     Object.values(node).every(isElaboratedButForReferences)
   : !containsAnyUnelaboratedNodes(node))
-
-const isReference = (node: SemanticGraph): boolean =>
-  either.match(readLookupExpression(node), {
-    left: _ =>
-      either.match(readIndexExpression(node), {
-        left: _ => false,
-        right: ({ 1: { object, query } }) =>
-          isReference(object) && !containsAnyUnelaboratedNodes(query),
-      }),
-    right: _ => true,
-  })
 
 /**
  * The residual of `:a.b` keeps `:a` as its object. The value `:a` refers to

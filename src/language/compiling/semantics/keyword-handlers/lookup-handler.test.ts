@@ -518,3 +518,21 @@ compileAndRun('unbounded recursion within a self-referential function', [
     },
   ],
 ])
+
+compileToInlinePlz('functions moved by lookups, statically', [
+  [
+    '{ id: :identity, m: { identity: 5, g: :id } }',
+    either.makeRight('{ id: :identity, m: { identity: 5, g: :id } }'),
+  ],
+])
+
+compileAndRun('functions moved by lookups', [
+  [
+    `{
+      plus: :integer.add
+      m: { integer: 5, g: :plus }
+      main: @runtime { context => :m.g(1)(2) }
+    }.main`,
+    either.makeRight('3'),
+  ],
+])

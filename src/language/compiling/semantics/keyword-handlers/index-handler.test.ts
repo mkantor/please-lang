@@ -172,3 +172,66 @@ compileToInlinePlz('indexing an object through its own name, statically', [
     either.makeRight('{ c: { p: :c.q, q: :c.p } }'),
   ],
 ])
+
+compileToInlinePlz('functions moved by indexes, statically', [
+  [
+    '{ m: { f: (n: :Integer) => :f }, g: :m.f }',
+    either.makeRight('{ m: { f: (n: :Integer) => :f }, g: :m.f }'),
+  ],
+  [
+    '{ add2: { f: (n: :Integer) => :n, closure: (x: :Integer) => :f(:x) }.closure }',
+    either.makeRight(
+      '{ add2: { f: (n: :Integer) => :n, closure: (x: :Integer) => :f(:x) }.closure }',
+    ),
+  ],
+  [
+    '{ o: { h: (n: :Integer) => inner, c: (n: :Integer) => :h(:n) }, f: :o.c }',
+    either.makeRight(
+      '{ o: { h: (n: :Integer) => inner, c: (n: :Integer) => :h(:n) }, f: :o.c }',
+    ),
+  ],
+])
+
+compileAndRun('functions moved by indexes', [
+  [
+    `{
+      m: { f: (n: :Integer) => @if { :n > 0, then: :f(:n - 1), else: done } }
+      g: :m.f
+      main: @runtime { context => :g(3) }
+    }.main`,
+    either.makeRight('done'),
+  ],
+  [
+    `{
+      o: { h: (n: :Something) => inner, c: (n: :Something) => :h(:n) }
+      h: (n: :Something) => outer
+      f: :o.c
+      main: @runtime { context => :f(:context) }
+    }.main`,
+    either.makeRight('inner'),
+  ],
+  [
+    `{
+      h: (n: :Something) => outer
+      o: { c: (n: :Something) => :h(:n) }
+      m: { h: (n: :Something) => inner, f: :o.c }
+      main: @runtime { context => :m.f(:context) }
+    }.main`,
+    either.makeRight('outer'),
+  ],
+  [
+    `{
+      lib: { m: { g: 1, f: (n: :Integer) => :m.g } }
+      h: :lib.m.f
+      main: @runtime { context => :h(5) }
+    }.main`,
+    either.makeRight('1'),
+  ],
+  [
+    `{
+      add2: { f: (n: :Integer) => :n + 1, closure: (x: :Integer) => :f(:f(:x)) }.closure
+      main: @runtime { context => :add2(5) }
+    }.main`,
+    either.makeRight('7'),
+  ],
+])
