@@ -1,5 +1,5 @@
 import either from '@matt.kantor/either'
-import { withDynamicEvaluationState } from '../expression-elaboration.js'
+import { makeIndexExpression } from '../../semantics.js'
 import { makeUnionExpression } from '../expressions/union-expression.js'
 import { objectNodeFromOrderedEntries } from '../object-node.js'
 import {
@@ -13,11 +13,12 @@ import {
   functionParameter,
   named,
   nodeIsOptionLike,
-  parameterTypeParameter,
   optionParameter,
+  parameterTypeParameter,
 } from './parameters.js'
 import {
-  emptyContextForStdlibApplications,
+  contextForCallFromWithinStdlib,
+  contextForTailCallFromWithinStdlib,
   preludeFunction,
 } from './stdlib-utilities.js'
 
@@ -97,9 +98,20 @@ export const option = {
         : either.map(
             transform(
               optionValue.value,
-              withDynamicEvaluationState(
-                emptyContextForStdlibApplications,
+              contextForCallFromWithinStdlib(
                 contextOfApplication,
+                destination => ({
+                  ...destination,
+                  // The result becomes the `value` property of the returned
+                  // option.
+                  writtenAs: makeIndexExpression({
+                    object: destination.writtenAs,
+                    query: objectNodeFromOrderedEntries([['0', 'value']]),
+                  }),
+                  keysBound: destination.keysBound.union(
+                    new Set(['tag', 'value']),
+                  ),
+                }),
               ),
             ),
             transformedValue =>
@@ -134,10 +146,7 @@ export const option = {
         : either.flatMap(
             transform(
               optionValue.value,
-              withDynamicEvaluationState(
-                emptyContextForStdlibApplications,
-                contextOfApplication,
-              ),
+              contextForTailCallFromWithinStdlib(contextOfApplication),
             ),
             transformedValue =>
               nodeIsOptionLike(transformedValue) ?

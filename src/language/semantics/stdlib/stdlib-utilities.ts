@@ -7,8 +7,10 @@ import {
   keyPathToLookupExpression,
   makeApplyExpression,
   objectNodeFromOrderedEntries,
+  resultDestinationOf,
   withDynamicEvaluationState,
   type ExpressionContext,
+  type ResultDestination,
 } from '../../semantics.js'
 import {
   makeNativeFunctionNode,
@@ -88,10 +90,7 @@ export const applyValidatingParameterType = (
       return isAssignable({ source: argumentType, target: parameterBound }) ?
           functionNode(
             argument,
-            withDynamicEvaluationState(
-              emptyContextForStdlibApplications,
-              contextOfApplication,
-            ),
+            contextForTailCallFromWithinStdlib(contextOfApplication),
           )
         : either.makeLeft({
             kind: 'typeMismatch',
@@ -100,6 +99,37 @@ export const applyValidatingParameterType = (
             )}\` is not assignable to the function's parameter type \`${stringifyResolvedTypeForEndUser(parameterBound)}\``,
           })
     },
+  )
+
+/**
+ * The context for a call made by a standard library function applied in
+ * `contextOfApplication`. `destinationOfResult` specifies where the call's
+ * result ends up, given where the standard library function's result does.
+ */
+export const contextForCallFromWithinStdlib = (
+  contextOfApplication: ExpressionContext,
+  destinationOfResult: DestinationOfCallResult,
+): ExpressionContext => ({
+  ...withDynamicEvaluationState(
+    emptyContextForStdlibApplications,
+    contextOfApplication,
+  ),
+  resultDestination: option.match(resultDestinationOf(contextOfApplication), {
+    none: _ => undefined,
+    some: destinationOfResult,
+  }),
+})
+
+/**
+ * The context for a call whose result is returned as-is by the standard library
+ * function making the call.
+ */
+export const contextForTailCallFromWithinStdlib = (
+  contextOfApplication: ExpressionContext,
+): ExpressionContext =>
+  contextForCallFromWithinStdlib(
+    contextOfApplication,
+    destinationOfOwnResult => destinationOfOwnResult,
   )
 
 /**
@@ -192,6 +222,10 @@ export const preludeFunction = <const Parameters extends NonEmptyParameters>(
     ),
   })
 }
+
+type DestinationOfCallResult = (
+  destinationOfOwnResult: ResultDestination,
+) => ResultDestination
 
 type BodyStage = (
   value: SemanticGraph,

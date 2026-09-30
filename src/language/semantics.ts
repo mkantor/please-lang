@@ -5,6 +5,7 @@ export {
   elaborateWithContext,
   makeInitialElaborationContext,
   programWithValueAtKeyPath,
+  resultDestinationOf,
   withDynamicEvaluationState,
   type ApplicationChainEntry,
   type CallScope,
@@ -15,6 +16,7 @@ export {
   type KeywordElaborationResult,
   type KeywordHandler,
   type KeywordHandlers,
+  type ResultDestination,
 } from './semantics/expression-elaboration.js'
 export {
   isExpression,

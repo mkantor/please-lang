@@ -19,7 +19,7 @@
  */
 
 import either, { type Either } from '@matt.kantor/either'
-import option, { type Option } from '@matt.kantor/option'
+import option from '@matt.kantor/option'
 import type { DependencyUnavailable } from '../../errors.js'
 import type { Atom } from '../../parsing.js'
 import {
@@ -35,6 +35,7 @@ import {
   objectNodeFromOrderedEntries,
   orderedEntriesOfObjectNode,
   readIndexExpression,
+  resultDestinationOf,
   stringifyKeyPathForInternalUse,
   withSerialization,
   type CallScope,
@@ -82,9 +83,9 @@ export const asMovedValue = (
 
 /**
  * Like `asMovedValue`, for the `result` of a call. The result moves from inside
- * the call (`bodyContext`) to where the call was made (`applySiteContext`).
- *
- * If the call wasn't made by an `@apply`, the result is left as it is.
+ * the call (`bodyContext`) to where the call was made (`applySiteContext`). If
+ * a standard library function makes the call, the destination may be elsewhere
+ * (see `resultDestinationOf`).
  */
 export const asResultOfCall = (
   result: SemanticGraph,
@@ -96,26 +97,31 @@ export const asResultOfCall = (
     readonly applySiteContext: ExpressionContext
   },
 ): Either<DependencyUnavailable, SemanticGraph> =>
-  option.match(applyExpressionAt(applySiteContext), {
+  option.match(resultDestinationOf(applySiteContext), {
     none: _ => either.makeRight(result),
-    some: applyExpression => {
+    some: ({ context, writtenAs, keysBound }) => {
       const wouldResolveDifferently = (name: Atom): boolean =>
-        resolvesDifferently(name, bodyContext, applySiteContext)
+        keysBound.has(name) || resolvesDifferently(name, bodyContext, context)
       const namesResolvingDifferently = [
         ...namesLeftFreeByKeywordExpressionsWithin(result, noNames),
       ].filter(wouldResolveDifferently)
       return namesResolvingDifferently.length === 0 ?
           either.makeRight(
-            withFunctionsWrittenAsReferences(result, {
-              path: [],
-              keysBoundWithinValue: noNames,
-              reference: applyExpression,
-              wouldResolveDifferently,
-            }),
+            // TODO: If `writtenAs` uses a name bound around the result, the
+            // result is left as it is, even if its functions use names local
+            // to the call.
+            freeNamesOf(writtenAs).isDisjointFrom(keysBound) ?
+              withFunctionsWrittenAsReferences(result, {
+                path: [],
+                keysBoundWithinValue: noNames,
+                reference: writtenAs,
+                wouldResolveDifferently,
+              })
+            : result,
           )
         : either.makeLeft({
             kind: 'dependencyUnavailable',
-            message: `application was deferred because keyword expressions in its result refer to ${namesResolvingDifferently.map(name => `\`${name}\``).join(', ')}, which would mean something else where it was made`,
+            message: `application was deferred because keyword expressions in its result refer to ${namesResolvingDifferently.map(name => `\`${name}\``).join(', ')}, which would mean something else where it ends up`,
           })
     },
   })
@@ -137,18 +143,6 @@ export const isObjectOfIndex = (context: ExpressionContext): boolean => {
     )
   )
 }
-
-/**
- * The `@apply` expression elaborated in `context`, if that's what it is.
- */
-const applyExpressionAt = (context: ExpressionContext): Option<ObjectNode> =>
-  (
-    context.unelaboratedExpression !== undefined &&
-    isExpression(context.unelaboratedExpression) &&
-    context.unelaboratedExpression['0'] === '@apply'
-  ) ?
-    option.makeSome(context.unelaboratedExpression)
-  : option.none
 
 /**
  * Like `freeNamesOf(node)`, but counting only keyword expressions in `node`.

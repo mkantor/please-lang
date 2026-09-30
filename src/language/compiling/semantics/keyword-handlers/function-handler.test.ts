@@ -477,3 +477,163 @@ compileAndRun('results of calls', [
     either.makeRight('inner'),
   ],
 ])
+
+compileAndRun('results of calls made by the standard library', [
+  [
+    `{
+      twice: (f: :Something ~> :Something) => (a: :Something) => :f(:f(:a))
+      mark: (a: :Something) => marked
+      h: :apply(:mark)(:twice)
+      main: @runtime { context => :h(:context) }
+    }.main`,
+    either.makeRight('marked'),
+  ],
+
+  [
+    `{
+      h: :match({
+        a: (f: :Something ~> :Something) => (b: :Something) => :f(:b)
+      })({
+        tag: a
+        value: (c: :Something) => marked
+      })
+      main: @runtime { context => :h(:context) }
+    }.main`,
+    either.makeRight('marked'),
+  ],
+
+  [
+    `{
+      twice: (f: :Something ~> :Something) => (a: :Something) => :f(:f(:a))
+      mark: (a: :Something) => marked
+      id: (g: :Something ~> :Something) => :g
+      h: (:id >> :twice)(:mark)
+      main: @runtime { context => :h(:context) }
+    }.main`,
+    either.makeRight('marked'),
+  ],
+
+  // The first function's result is passed to the second.
+  [
+    `{
+      twice: (f: :Something ~> :Something) => (a: :Something) => :f(:f(:a))
+      mark: (a: :Something) => marked
+      h: (:twice >> :identity)(:mark)
+      main: @runtime { context => :h(:context) }
+    }.main`,
+    either.makeRight('marked'),
+  ],
+
+  [
+    `{
+      twice: (f: :Something ~> :Something) => (a: :Something) => :f(:f(:a))
+      b: :option.flat_map(
+        (f: :Something ~> :Something) => :option.make_some(:twice(:f))
+      )(
+        :option.make_some((a: :Something) => marked)
+      )
+      main: @runtime { context =>
+        :match({
+          some: (g: :Something ~> :Something) => :g(:context)
+          none: _ => 0
+        })(:b)
+      }
+    }.main`,
+    either.makeRight('marked'),
+  ],
+
+  [
+    `{
+      twice: (f: :Something ~> :Something) => (a: :Something) => :f(:f(:a))
+      b: :option.map((f: :Something ~> :Something) => :twice(:f))(
+        :option.make_some((a: :Something) => marked)
+      )
+      main: @runtime { context =>
+        :match({
+          some: (g: :Something ~> :Something) => :g(:context)
+          none: _ => 0
+        })(:b)
+      }
+    }.main`,
+    either.makeRight('marked'),
+  ],
+
+  // `value` would find the `value` of the option around the closure.
+  [
+    `{
+      value: (a: :Something) => value_result
+      f: (n: :Integer) => (a: :Something) => :value(:a)
+      b: :option.map(:f)(:option.make_some(1))
+      main: @runtime { context =>
+        :match({
+          some: (g: :Something ~> :Something) => :g(:context)
+          none: _ => 0
+        })(:b)
+      }
+    }.main`,
+    either.makeRight('value_result'),
+  ],
+
+  [
+    `{
+      twice: (f: :Something ~> :Something) => (a: :Something) => :f(:f(:a))
+      mark: (a: :Something) => marked
+      h: :apply(:mark)(:twice >> :identity)
+      main: @runtime { context => :h(:context) }
+    }.main`,
+    either.makeRight('marked'),
+  ],
+
+  [
+    `{
+      twice: (f: :Something ~> :Something) => (a: :Something) => :f(:f(:a))
+      mark: (a: :Something) => marked
+      h: :match({
+        b: (g: :Something ~> :Something) => :apply(:g)(:twice)
+      })({ tag: b, value: :mark })
+      main: @runtime { context => :h(:context) }
+    }.main`,
+    either.makeRight('marked'),
+  ],
+
+  // The case's result has a keyword expression using `f`, so the call is
+  // deferred to the runtime pass.
+  [
+    `{
+      a: :match({
+        b: (f: :Atom ~> :Atom) => {
+          c: @runtime { context => :f(:context.program.start_time) }
+        }
+      })({
+        tag: b
+        value: (d: :Atom) => :d
+      })
+      main: @runtime { context => :a.c }
+    }.main`,
+    output => {
+      assert(either.isRight(output))
+      assert(typeof output.value === 'string')
+    },
+  ],
+])
+
+compileToInlinePlz(
+  'results of calls made by the standard library, statically',
+  [
+    [
+      `{
+        value: (a: :Integer) => :a + 1
+        f: (n: :Integer) => (a: :Integer) => :value(:a)
+        b: :option.map(:f)(:option.make_some(1))
+      }`,
+      either.makeRight(`{
+        value: (a: :Integer) => :a integer.add 1
+        f: (n: :Integer) => (a: :Integer) => :value(:a)
+        b: {
+          tag: some
+          value: :option.map(:f)(:option.make_some(1)).value
+        }
+      }`),
+    ],
+  ],
+)
