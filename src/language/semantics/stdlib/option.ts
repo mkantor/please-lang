@@ -1,5 +1,4 @@
 import either from '@matt.kantor/either'
-import { withDynamicEvaluationState } from '../expression-elaboration.js'
 import { makeUnionExpression } from '../expressions/union-expression.js'
 import { objectNodeFromOrderedEntries } from '../object-node.js'
 import {
@@ -17,8 +16,10 @@ import {
   optionParameter,
 } from './parameters.js'
 import {
-  emptyContextForStdlibApplications,
+  asOwnResult,
+  contextForStdlibCall,
   preludeFunction,
+  withinProperty,
 } from './stdlib-utilities.js'
 
 const typeValue = parameterTypeParameter('value')
@@ -97,9 +98,9 @@ export const option = {
         : either.map(
             transform(
               optionValue.value,
-              withDynamicEvaluationState(
-                emptyContextForStdlibApplications,
+              contextForStdlibCall(
                 contextOfApplication,
+                withinProperty('value', ['tag']),
               ),
             ),
             transformedValue =>
@@ -134,10 +135,7 @@ export const option = {
         : either.flatMap(
             transform(
               optionValue.value,
-              withDynamicEvaluationState(
-                emptyContextForStdlibApplications,
-                contextOfApplication,
-              ),
+              contextForStdlibCall(contextOfApplication, asOwnResult),
             ),
             transformedValue =>
               nodeIsOptionLike(transformedValue) ?

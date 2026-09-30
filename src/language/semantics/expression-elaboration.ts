@@ -1,5 +1,5 @@
 import either, { type Either } from '@matt.kantor/either'
-import option from '@matt.kantor/option'
+import option, { type Option } from '@matt.kantor/option'
 import { withPhantomData, type WithPhantomData } from '../../phantom-data.js'
 import type { Writable } from '../../utility-types.js'
 import type { Configuration } from '../configuration.js'
@@ -8,6 +8,7 @@ import type { Atom, ExpressionSpans, Molecule, SyntaxTree } from '../parsing.js'
 import {
   asSemanticGraph,
   isSemanticGraph,
+  noNames,
   stringifyKeyPathForInternalUse,
   type Type,
 } from '../semantics.js'
@@ -131,7 +132,43 @@ export type ExpressionContext = {
    * The keyword expression currently being handled in its unelaborated form.
    */
   readonly unelaboratedExpression?: SemanticGraph | undefined
+  /**
+   * For a call made by a standard library function, where the call's result
+   * ends up in the program (see `resultDestinationOf`).
+   */
+  readonly resultDestination?: ResultDestination | undefined
 }
+
+/**
+ * Where the result of a call ends up: `writtenAs` evaluates to it where
+ * `context` is, within objects binding `keysBound`.
+ */
+export type ResultDestination = {
+  readonly context: ExpressionContext
+  readonly writtenAs: ObjectNode
+  readonly keysBound: ReadonlySet<Atom>
+}
+
+/**
+ * Where the result of the call made in `context` ends up: the `@apply` being
+ * elaborated, or else the destination the caller gave.
+ */
+export const resultDestinationOf = (
+  context: ExpressionContext,
+): Option<ResultDestination> =>
+  (
+    context.unelaboratedExpression !== undefined &&
+    isExpression(context.unelaboratedExpression) &&
+    context.unelaboratedExpression['0'] === '@apply'
+  ) ?
+    option.makeSome({
+      context,
+      writtenAs: context.unelaboratedExpression,
+      keysBound: noNames,
+    })
+  : context.resultDestination !== undefined ?
+    option.makeSome(context.resultDestination)
+  : option.none
 
 /**
  * A scope object spliced into the program to apply a function, at `location`.

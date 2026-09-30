@@ -4,11 +4,16 @@ import { defaultConfiguration } from '../../configuration.js'
 import type { Bug, UnserializableValueError } from '../../errors.js'
 import type { Atom } from '../../parsing.js'
 import {
+  arrayToMolecule,
   keyPathToLookupExpression,
   makeApplyExpression,
+  makeIndexExpression,
+  objectNodeFromMolecule,
   objectNodeFromOrderedEntries,
+  resultDestinationOf,
   withDynamicEvaluationState,
   type ExpressionContext,
+  type ResultDestination,
 } from '../../semantics.js'
 import {
   makeNativeFunctionNode,
@@ -88,10 +93,7 @@ export const applyValidatingParameterType = (
       return isAssignable({ source: argumentType, target: parameterBound }) ?
           functionNode(
             argument,
-            withDynamicEvaluationState(
-              emptyContextForStdlibApplications,
-              contextOfApplication,
-            ),
+            contextForStdlibCall(contextOfApplication, asOwnResult),
           )
         : either.makeLeft({
             kind: 'typeMismatch',
@@ -101,6 +103,49 @@ export const applyValidatingParameterType = (
           })
     },
   )
+
+/**
+ * The context for a call made by a standard library function applied in
+ * `contextOfApplication`. `destinationOfResult` says where the call's result
+ * ends up, given where the standard library function's result does.
+ */
+export const contextForStdlibCall = (
+  contextOfApplication: ExpressionContext,
+  destinationOfResult: DestinationOfCallResult,
+): ExpressionContext => ({
+  ...withDynamicEvaluationState(
+    emptyContextForStdlibApplications,
+    contextOfApplication,
+  ),
+  resultDestination: option.match(resultDestinationOf(contextOfApplication), {
+    none: _ => undefined,
+    some: destinationOfResult,
+  }),
+})
+
+/**
+ * For `contextForStdlibCall`: the call's result is the standard library
+ * function's result.
+ */
+export const asOwnResult = (
+  destinationOfOwnResult: ResultDestination,
+): ResultDestination => destinationOfOwnResult
+
+/**
+ * For `contextForStdlibCall`: the call's result becomes the `key` property of
+ * the standard library function's result, an object which also has
+ * `otherKeys`.
+ */
+export const withinProperty =
+  (key: Atom, otherKeys: readonly Atom[]) =>
+  (destination: ResultDestination): ResultDestination => ({
+    context: destination.context,
+    writtenAs: makeIndexExpression({
+      object: destination.writtenAs,
+      query: objectNodeFromMolecule(arrayToMolecule([key])),
+    }),
+    keysBound: destination.keysBound.union(new Set([key, ...otherKeys])),
+  })
 
 /**
  * Use with function calls from the standard library (which conceptually occur
@@ -192,6 +237,14 @@ export const preludeFunction = <const Parameters extends NonEmptyParameters>(
     ),
   })
 }
+
+/**
+ * Where a call's result ends up, given where the standard library function's
+ * own result does.
+ */
+type DestinationOfCallResult = (
+  destinationOfOwnResult: ResultDestination,
+) => ResultDestination
 
 type BodyStage = (
   value: SemanticGraph,

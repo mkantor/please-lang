@@ -1,7 +1,7 @@
 import either from '@matt.kantor/either'
 import option, { type Option } from '@matt.kantor/option'
 import type { Atom } from '../../parsing.js'
-import { withDynamicEvaluationState } from '../expression-elaboration.js'
+import { makeApplyExpression } from '../expressions/apply-expression.js'
 import {
   stringifyResolvedTypeForEndUser,
   stringifySemanticGraphForEndUser,
@@ -43,7 +43,8 @@ import {
 } from './parameters.js'
 import {
   applyValidatingParameterType,
-  emptyContextForStdlibApplications,
+  asOwnResult,
+  contextForStdlibCall,
   preludeFunction,
 } from './stdlib-utilities.js'
 
@@ -168,10 +169,7 @@ export const globalFunctions = {
       either.makeRight((functionToApply, contextOfApplication) =>
         functionToApply(
           argument,
-          withDynamicEvaluationState(
-            emptyContextForStdlibApplications,
-            contextOfApplication,
-          ),
+          contextForStdlibCall(contextOfApplication, asOwnResult),
         ),
       ),
   ),
@@ -231,18 +229,22 @@ export const globalFunctions = {
           either.flatMap(
             firstFunction(
               firstArgument,
-              withDynamicEvaluationState(
-                emptyContextForStdlibApplications,
-                contextOfApplication,
-              ),
+              // The first function's result is passed to the second, which
+              // may return it, so it's written as the first function's call.
+              // TODO: That call is written with the functions' definitions,
+              // whose names can mean something else where the result ends up.
+              contextForStdlibCall(contextOfApplication, destination => ({
+                ...destination,
+                writtenAs: makeApplyExpression({
+                  function: firstFunction,
+                  argument: firstArgument,
+                }),
+              })),
             ),
             secondArgument =>
               secondFunction(
                 secondArgument,
-                withDynamicEvaluationState(
-                  emptyContextForStdlibApplications,
-                  contextOfApplication,
-                ),
+                contextForStdlibCall(contextOfApplication, asOwnResult),
               ),
           ),
         ),

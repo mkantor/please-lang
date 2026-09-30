@@ -172,7 +172,10 @@ const apply = (
      * name, the call it's within), with this call's evaluation state.
      */
     readonly applySiteContext: ExpressionContext
-    /** Where the call was made, which is where its result is written. */
+    /**
+     * Where the call was made, which is where its result is written unless a
+     * standard library function gives it another destination.
+     */
     readonly callerContext: ExpressionContext
   },
 ): ReturnType<FunctionNode> => {
