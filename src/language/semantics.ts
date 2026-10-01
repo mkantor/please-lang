@@ -159,6 +159,7 @@ export {
   typeKeyPathFromObjectNode,
   typeParameterAssignableToConstraintKey,
   typeParameterIdentitiesWithinType,
+  typeParametersChosenByAppliedFunction,
   types,
   type ApplicationType,
   type FunctionType,

@@ -9,8 +9,8 @@ import type { Type } from './type.js'
  * `parametersStuckOn` holds the `identity`s of those type parameters. The
  * application stays stuck while its `function` still contains any of them, and
  * reduces once they have all been substituted away (the applied function's own
- * quantifiers are then bound from the argument, and any appearing only in the
- * return legitimately remain).
+ * type parameters are then instantiated from the argument, and any appearing
+ * only in the return legitimately remain).
  */
 export type ApplicationType = {
   readonly kind: 'application'

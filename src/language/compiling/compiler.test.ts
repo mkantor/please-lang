@@ -2385,6 +2385,83 @@ testCases(
 
   [
     `{
+      takes: (h: :Integer ~> :Integer) => :h(5)
+      k: (a: :Integer) => :takes((x: :a) => :x)
+      r: :k(2)
+    }.r`,
+    result => {
+      assert(either.isLeft(result))
+      assert.deepEqual(result.value.kind, 'typeMismatch')
+      assert.match(
+        result.value.message,
+        /not assignable to the parameter type `:Integer ~> :Integer`/,
+      )
+    },
+  ],
+
+  [
+    `{
+      takes: (h: :Integer ~> :Integer) => 1
+      r: :takes((x: 3) => :x)
+    }.r`,
+    result => {
+      assert(either.isLeft(result))
+      assert.deepEqual(result.value.kind, 'typeMismatch')
+    },
+  ],
+
+  [
+    `{
+      app1: (f: (b => :b)) => :f(1)
+      r: :app1((x: :Integer) => :x)
+    }.r`,
+    result => {
+      assert(either.isLeft(result))
+      assert.deepEqual(result.value.kind, 'typeMismatch')
+      assert.match(
+        result.value.message,
+        /not assignable to the parameter type `\?b ~> :b`/,
+      )
+    },
+  ],
+
+  [
+    `{
+      app2: (f: ((x: :Integer) => :Integer)) => :f(1)
+      r: :app2((n: 1) => :n)
+    }.r`,
+    result => {
+      assert(either.isLeft(result))
+      assert.deepEqual(result.value.kind, 'typeMismatch')
+    },
+  ],
+
+  [
+    `{
+      k: (h: :Integer ~> :Integer) => :h(1)
+      r: :k((x: :Integer) => 7)
+    }.r`,
+    success('7'),
+  ],
+
+  [
+    `{
+      hof: (h: (:Integer ~> :Integer) ~> :Integer) => :h((n: :Integer) => :n)
+      r: :hof((g: 3 ~> :Integer) => :g(3))
+    }.r`,
+    success('3'),
+  ],
+
+  [
+    `{
+      hof: (g: (b => :b) ~> :Something) => 1
+      r: :hof((k: :Integer ~> :Something) => 1)
+    }.r`,
+    success('1'),
+  ],
+
+  [
+    `{
       takes: (f: ?a ~> :Integer) => (x: :a) => :f(:x)
       r: :takes((y: ?t) => :y)(hello)
     }.r`,
@@ -2465,17 +2542,15 @@ testCases(
   [
     // There was an inference cache pollution issue causing the second
     // application below to unsoundly succeed because the prior call locked in
-    // `:a`'s type as `1`.
+    // `:x`'s type as `1`.
     `{
-      call_with: x => (f: :Something ~> :Something) => :f(:x)
+      call_with: x => (f: :x ~> :Something) => :f(:x)
       first: :call_with(1)((n: :Integer) => :n)
       second: :call_with(a)((n: :Integer) => :n)
     }`,
     result => {
       assert(either.isLeft(result))
-      // Body re-checks happen during function application, so the type
-      // mismatch surfaces as a panic.
-      assert.deepEqual(result.value.kind, 'panic')
+      assert.deepEqual(result.value.kind, 'typeMismatch')
       assert(result.value.message.includes('is not assignable to'))
     },
   ],

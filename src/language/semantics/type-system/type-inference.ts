@@ -93,6 +93,7 @@ import {
   argumentWithOwnTypeParametersInstantiated,
   getTypesForTypeParameters,
   replaceAllTypeParametersWithTheirConstraints,
+  supplyTypeArgument,
   supplyTypeArguments,
 } from './type-substitution.js'
 
@@ -401,6 +402,7 @@ const inferTypeImplementation = (
       inferTypeOfFunctionExpression(
         functionExpressionResult.value,
         inferTypeImplementation,
+        (functionType, _ownTypeParameters) => functionType,
         parameterTypes,
         assumptions,
         context,
@@ -984,6 +986,7 @@ const inferTypeOfTypeAnnotationImplementation = (
         inferTypeOfFunctionExpression(
           expression,
           inferTypeOfTypeAnnotationImplementation,
+          asFunctionTypeInAnnotation,
           parameterTypesAtDefinition,
           assumptions,
           definitionContext,
@@ -993,6 +996,7 @@ const inferTypeOfTypeAnnotationImplementation = (
     return inferTypeOfFunctionExpression(
       functionExpressionResult.value,
       inferTypeOfTypeAnnotationImplementation,
+      asFunctionTypeInAnnotation,
       parameterTypes,
       assumptions,
       context,
@@ -1050,9 +1054,30 @@ const inferTypeOfTypeAnnotationImplementation = (
   }
 }
 
+const asFunctionTypeInAnnotation = (
+  functionType: Type,
+  ownTypeParameters: ReadonlySet<symbol>,
+): Type =>
+  containedTypeParameters(functionType)
+    .values()
+    .flatMap(({ typeParameters }) => typeParameters.members)
+    .filter(typeParameter => ownTypeParameters.has(typeParameter.identity))
+    .reduce<Type>(
+      (partiallyUpdatedType, typeParameter) =>
+        supplyTypeArgument(partiallyUpdatedType, typeParameter, {
+          ...typeParameter,
+          isBoundByFunctionTypeInAnnotation: true,
+        }),
+      functionType,
+    )
+
 const inferTypeOfFunctionExpression = (
   expression: FunctionExpression,
   inferTypeOfBody: TypeInferrer,
+  adjustFunctionType: (
+    functionType: Type,
+    ownTypeParameters: ReadonlySet<symbol>,
+  ) => Type,
   parameterTypes: ReadonlyMap<Atom, Type>,
   assumptions: TypeAssumptions,
   context: ExpressionContext,
@@ -1071,10 +1096,13 @@ const inferTypeOfFunctionExpression = (
           contextWithinExpression(context, ['1', 'body']),
         ),
         returnType =>
-          makeFunctionType({
-            parameter: parameterTypeInfo.parameterType,
-            return: returnType,
-          }),
+          adjustFunctionType(
+            makeFunctionType({
+              parameter: parameterTypeInfo.parameterType,
+              return: returnType,
+            }),
+            parameterTypeInfo.typeParametersBoundByFunction,
+          ),
       ),
   )
 

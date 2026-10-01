@@ -16,6 +16,11 @@ export type TypeParameter = {
    */
   readonly valueKeyPath: Option<NonEmptyKeyPath>
   readonly isTypeOfStandardLibraryParameter: boolean
+  /**
+   * For example, `b` in `(f: (b => :b))`, or the implicit type parameters in
+   * `(f: :Integer ~> :Integer)`.
+   */
+  readonly isBoundByFunctionTypeInAnnotation: boolean
 }
 
 export const makeTypeParameter = (
@@ -29,6 +34,7 @@ export const makeTypeParameter = (
   constraint,
   valueKeyPath,
   isTypeOfStandardLibraryParameter: false,
+  isBoundByFunctionTypeInAnnotation: false,
 })
 
 /**
@@ -64,7 +70,9 @@ export const isTypeParameter = (value: unknown): value is TypeParameter => {
     'identity' in value &&
     typeof value.identity === 'symbol' &&
     'isTypeOfStandardLibraryParameter' in value &&
-    typeof value.isTypeOfStandardLibraryParameter === 'boolean'
+    typeof value.isTypeOfStandardLibraryParameter === 'boolean' &&
+    'isBoundByFunctionTypeInAnnotation' in value &&
+    typeof value.isBoundByFunctionTypeInAnnotation === 'boolean'
   ) {
     ;({
       name: value.name,
@@ -72,6 +80,8 @@ export const isTypeParameter = (value: unknown): value is TypeParameter => {
       constraint: value.constraint,
       identity: value.identity,
       isTypeOfStandardLibraryParameter: value.isTypeOfStandardLibraryParameter,
+      isBoundByFunctionTypeInAnnotation:
+        value.isBoundByFunctionTypeInAnnotation,
     }) satisfies Omit<TypeParameter, 'constraint' | 'valueKeyPath'> & {
       constraint: {}
     }

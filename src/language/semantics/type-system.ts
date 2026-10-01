@@ -46,5 +46,6 @@ export {
   replaceFlexibleTypeParametersWithTheirConstraints,
   supplyTypeArgument,
   supplyTypeArguments,
+  typeParametersChosenByAppliedFunction,
   withStuckApplicationsResolved,
 } from './type-system/type-substitution.js'

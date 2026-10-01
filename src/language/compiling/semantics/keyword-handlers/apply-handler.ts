@@ -21,6 +21,7 @@ import {
   supplyTypeArguments,
   typeParameterAssignableToConstraintKey,
   typeParameterIdentitiesWithinType,
+  typeParametersChosenByAppliedFunction,
   type ApplyExpression,
   type Expression,
   type ExpressionContext,
@@ -119,7 +120,7 @@ const checkArgumentType = (
             : parameterTypeOrConstraint
           return either.makeLeft({
             kind: 'typeMismatch',
-            message: `argument with type \`${stringifyResolvedTypeForEndUser(argumentType)}\` is not assignable to the parameter type \`${stringifyResolvedTypeForEndUser(simplifiedParameterType)}\``,
+            message: `argument with type \`${stringifyResolvedTypeForEndUser(asWrittenInAnnotations(argumentType))}\` is not assignable to the parameter type \`${stringifyResolvedTypeForEndUser(asWrittenInAnnotations(simplifiedParameterType))}\``,
           })
         },
         some: alternatives =>
@@ -256,7 +257,9 @@ const checkApplication = (
               checkArgumentType(
                 argumentType,
                 signature.parameter,
-                rigidTypeParameters,
+                rigidTypeParameters.union(
+                  typeParametersChosenByAppliedFunction(signature.parameter),
+                ),
               ),
             ),
           some: ({ parameter, constraint }) =>
@@ -277,6 +280,35 @@ const checkApplication = (
       return either.map(either.sequence(analysisResults), _ => undefined)
     },
   })
+
+/**
+ * For example, `:Integer ~> :Integer` instead of
+ * `(?"f.#parameter": :Integer) ~> (?"f.#return": :Integer)`.
+ */
+const asWrittenInAnnotations = (type: Type): Type => {
+  const occurrences = [
+    ...containedTypeParameters(type)
+      .values()
+      .flatMap(({ typeParameters }) => typeParameters.members),
+  ]
+  return occurrences
+    .filter(
+      typeParameter =>
+        typeParameter.isBoundByFunctionTypeInAnnotation &&
+        // `?b ~> :b` can't be written without its type parameter.
+        occurrences.filter(other => other.identity === typeParameter.identity)
+          .length === 1,
+    )
+    .reduce<Type>(
+      (partiallyRewrittenType, typeParameter) =>
+        supplyTypeArgument(
+          partiallyRewrittenType,
+          typeParameter,
+          typeParameter.constraint.assignableTo,
+        ),
+      type,
+    )
+}
 
 export const applyKeywordHandler = (
   expression: Expression,

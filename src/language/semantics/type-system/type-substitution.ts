@@ -590,6 +590,70 @@ export const getTypesForFlexibleTypeParameters = ({
       ),
   )
 
+type Variance = 'covariant' | 'contravariant'
+
+/**
+ * For example, a function whose parameter is `(f: :Integer ~> :Integer)` chooses
+ * what to pass to `f`, so its argument must accept every integer.
+ */
+export const typeParametersChosenByAppliedFunction = (
+  parameterType: Type,
+): ReadonlySet<symbol> => {
+  const occurrences = occurrencesOfTypeParametersBoundByFunctionTypes(
+    parameterType,
+    'covariant',
+  )
+  return new Set(
+    occurrences
+      .filter(
+        ([identity, variance], index) =>
+          variance === 'contravariant' &&
+          // TODO: Handle contravariant occurrences after the first one. For
+          // example, `(f: ((a: :Integer ~> :Integer) => :a))` shouldn't accept
+          // `(b: 3 ~> :Integer) => (c: 3) => :b(:c)`.
+          occurrences.findIndex(([other]) => other === identity) === index,
+      )
+      .map(([identity]) => identity),
+  )
+}
+
+const occurrencesOfTypeParametersBoundByFunctionTypes = (
+  type: Type,
+  variance: Variance,
+): readonly (readonly [identity: symbol, variance: Variance])[] =>
+  isCanonicalTopType(type) ?
+    []
+  : matchTypeFormat(type, {
+      application: _ => [],
+      function: type => [
+        ...occurrencesOfTypeParametersBoundByFunctionTypes(
+          type.signature.parameter,
+          variance === 'covariant' ? 'contravariant' : 'covariant',
+        ),
+        ...occurrencesOfTypeParametersBoundByFunctionTypes(
+          type.signature.return,
+          variance,
+        ),
+      ],
+      indexedAccess: _ => [],
+      intrinsicApplication: _ => [],
+      object: type =>
+        Object.values(type.children).flatMap(child =>
+          occurrencesOfTypeParametersBoundByFunctionTypes(child, variance),
+        ),
+      opaque: _ => [],
+      parameter: type =>
+        type.isBoundByFunctionTypeInAnnotation ?
+          [[type.identity, variance]]
+        : [],
+      union: type =>
+        [...type.members].flatMap(member =>
+          typeof member === 'string' ?
+            []
+          : occurrencesOfTypeParametersBoundByFunctionTypes(member, variance),
+        ),
+    })
+
 /**
  * Instantiates a function argument's own type parameters, using what it will be
  * passed or, if that isn't known yet, what it has to return.

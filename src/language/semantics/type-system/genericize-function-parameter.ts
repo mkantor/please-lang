@@ -42,7 +42,6 @@ const genericizeFunctionParameterAnnotationAtKeyPath = (
   parameterName: Atom,
   type: Type,
   keyPath: TypeKeyPath,
-  // If the annotation contains function types, their type parameters are rigid.
   isWithinNestedFunctionType: boolean,
 ): GenericizedFunctionParameterAnnotation =>
   matchTypeFormat(type, {
@@ -122,13 +121,16 @@ const genericizeLeaf =
     isWithinNestedFunctionType: boolean,
   ) =>
   (leafType: Type): GenericizedFunctionParameterAnnotation => {
-    const typeParameter = makeTypeParameter(
-      synthesizeTypeParameterName(parameterName, keyPath),
-      { assignableTo: leafType },
-      keyPath.every(component => typeof component === 'string') ?
-        option.makeSome([parameterName, ...keyPath])
-      : option.none,
-    )
+    const typeParameter = {
+      ...makeTypeParameter(
+        synthesizeTypeParameterName(parameterName, keyPath),
+        { assignableTo: leafType },
+        keyPath.every(component => typeof component === 'string') ?
+          option.makeSome([parameterName, ...keyPath])
+        : option.none,
+      ),
+      isBoundByFunctionTypeInAnnotation: isWithinNestedFunctionType,
+    }
     return {
       type: typeParameter,
       typeParametersBoundByFunction: new Set(
