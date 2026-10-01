@@ -73,7 +73,10 @@ export const isAssignable = ({
           some: computeLowerBound =>
             isAssignable({
               source,
-              target: computeLowerBound(target.parameterTypes),
+              target: computeLowerBound(
+                target.parameterTypes,
+                rigidTypeParameters,
+              ),
               rigidTypeParameters,
             }),
         }))) ||
@@ -204,7 +207,10 @@ export const isAssignable = ({
             rigidTypeParameters,
           })) ||
         isAssignable({
-          source: source.computeUpperBound(source.parameterTypes),
+          source: source.computeUpperBound(
+            source.parameterTypes,
+            rigidTypeParameters,
+          ),
           target,
           rigidTypeParameters,
         }) ||

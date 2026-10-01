@@ -1,4 +1,4 @@
-import { simplifyUnionType } from './subtyping.js'
+import { noRigidTypeParameters, simplifyUnionType } from './subtyping.js'
 import { matchTypeFormat } from './type-formats/match-type-format.js'
 import { type TypeParameter } from './type-formats/type-parameter-type.js'
 import { isCanonicalTopType, type Type } from './type-formats/type.js'
@@ -73,7 +73,10 @@ const containedTypeParametersImplementation = (
           containedTypeParametersImplementation(type.key, root),
         ),
       intrinsicApplication: type =>
-        [...type.parameterTypes, type.computeUpperBound(type.parameterTypes)]
+        [
+          ...type.parameterTypes,
+          type.computeUpperBound(type.parameterTypes, noRigidTypeParameters),
+        ]
           .map(type => containedTypeParametersImplementation(type, root))
           .reduce(mergeTypeParametersByKeyPath, new Map()),
       opaque: _ => new Map(),

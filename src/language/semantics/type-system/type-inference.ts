@@ -1514,12 +1514,16 @@ const recursivelyOpenObjectTypes = (type: Type): Type =>
         makeIntrinsicApplicationType(
           type.parameterTypes,
           type.reduce,
-          parameterTypes =>
-            recursivelyOpenObjectTypes(type.computeUpperBound(parameterTypes)),
+          (parameterTypes, rigidTypeParameters) =>
+            recursivelyOpenObjectTypes(
+              type.computeUpperBound(parameterTypes, rigidTypeParameters),
+            ),
           option.map(
             type.computeLowerBound,
-            computeLowerBound => parameterTypes =>
-              recursivelyOpenObjectTypes(computeLowerBound(parameterTypes)),
+            computeLowerBound => (parameterTypes, rigidTypeParameters) =>
+              recursivelyOpenObjectTypes(
+                computeLowerBound(parameterTypes, rigidTypeParameters),
+              ),
           ),
           type.functionKeyPath,
         ),

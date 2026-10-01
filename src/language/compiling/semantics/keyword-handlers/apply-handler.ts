@@ -101,13 +101,22 @@ const checkArgumentType = (
       hasTypeArgumentsToInfer ? alternativesOf(argumentType) : option.none,
       {
         none: _ => {
-          const simplifiedParameterType =
+          const parameterTypeOrConstraint =
             (
               parameterType.kind === 'parameter' &&
               !rigidTypeParameters.has(parameterType.identity)
             ) ?
               parameterType.constraint.assignableTo
             : parameterType
+          // Compute upper bounds here because rendering doesn't know which type
+          // parameters are rigid.
+          const simplifiedParameterType =
+            parameterTypeOrConstraint.kind === 'intrinsicApplication' ?
+              parameterTypeOrConstraint.computeUpperBound(
+                parameterTypeOrConstraint.parameterTypes,
+                rigidTypeParameters,
+              )
+            : parameterTypeOrConstraint
           return either.makeLeft({
             kind: 'typeMismatch',
             message: `argument with type \`${stringifyResolvedTypeForEndUser(argumentType)}\` is not assignable to the parameter type \`${stringifyResolvedTypeForEndUser(simplifiedParameterType)}\``,

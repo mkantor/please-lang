@@ -46,6 +46,7 @@ import {
   functionReturnKey,
   isCanonicalTopType,
   matchTypeFormat,
+  noRigidTypeParameters,
   simplifyType,
   typeParameterAssignableToConstraintKey,
   typeParameterIdentitiesWithinFunctionParameters,
@@ -698,7 +699,7 @@ const typeToSemanticGraphImplementation = (
         // assignable to the type `:Boolean`".
         intrinsicApplication: type =>
           recurseWithSameTypeParameters(
-            type.computeUpperBound(type.parameterTypes),
+            type.computeUpperBound(type.parameterTypes, noRigidTypeParameters),
           ),
         opaque: type => typeSymbolToSemanticGraph(type.symbol),
         parameter: type => {

@@ -139,6 +139,14 @@ suite('type parameters survive in error messages', () => {
     assertMessageContains('a => :a ~ :Integer', 'have type `?a`')
   })
 
+  test("a `match` case's rigid type parameter is not replaced with its constraint", () => {
+    assertMessageContains(
+      `(a: :Integer) => (o: :Option(:Integer)) =>
+        :match({ some: (x: :a) => :x, none: _ => 0 })(:o)`,
+      'parameter type `:Option((?a: :Integer))`',
+    )
+  })
+
   test('a synthesized name is not quoted when output is colorized', () => {
     withEnvironmentVariables({ FORCE_COLOR: '3', NO_COLOR: undefined }, () => {
       assertMessageContains('a => :a ~ :Integer', 'have type `?a`')

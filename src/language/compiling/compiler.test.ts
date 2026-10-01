@@ -2344,6 +2344,46 @@ testCases(
   ],
 
   [
+    `(a: :Integer) => (o: :Option(:Integer)) =>
+      :match({ some: (x: :a) => :x, none: _ => 0 })(:o)`,
+    result => {
+      assert(either.isLeft(result))
+      assert.deepEqual(result.value.kind, 'typeMismatch')
+    },
+  ],
+
+  [
+    `(a: :Integer) =>
+      :apply(:option.make_some(1))(
+        :match({ some: (x: :a) => :x, none: _ => 0 })
+      )`,
+    result => {
+      assert(either.isLeft(result))
+      assert.deepEqual(result.value.kind, 'typeMismatch')
+    },
+  ],
+
+  [
+    `{
+      k: (a: :Integer) => (o: :Option(:a)) =>
+        :match({ some: (x: :a) => :x, none: _ => 0 })(:o)
+      r: :k(2)(:option.make_some(2))
+    }.r`,
+    success('2'),
+  ],
+
+  [
+    `{
+      k: (a: :Integer) => (b: :Boolean) =>
+        :match({ some: (x: :a) => :x, none: _ => 0 })(
+          @if { :b, then: :option.make_some(:a), else: :option.none }
+        )
+      r: :k(2)(true)
+    }.r`,
+    success('2'),
+  ],
+
+  [
     `{
       takes: (f: ?a ~> :Integer) => (x: :a) => :f(:x)
       r: :takes((y: ?t) => :y)(hello)

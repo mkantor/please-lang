@@ -25,6 +25,7 @@ import {
 } from './type-formats/indexed-access-type.js'
 import {
   makeIntrinsicApplicationType,
+  type IntrinsicApplicationBound,
   type IntrinsicApplicationType,
 } from './type-formats/intrinsic-application-type.js'
 import { matchTypeFormat } from './type-formats/match-type-format.js'
@@ -226,7 +227,7 @@ export const replaceFlexibleTypeParametersWithTheirConstraints = (
 ): Type =>
   type.kind === 'intrinsicApplication' ?
     replaceFlexibleTypeParametersWithTheirConstraints(
-      type.computeUpperBound(type.parameterTypes),
+      type.computeUpperBound(type.parameterTypes, rigidTypeParameters),
       rigidTypeParameters,
     )
     // TODO: Specialize the below to only traverse `type` once.
@@ -324,7 +325,10 @@ export const upperBoundOfStuckType = (
         // TODO: Feels like this case should look like the following, but `none`
         // seems to work (I'm not sure execution can ever make it here):
         // return option.makeSome(
-        //   stuckType.computeUpperBound(stuckType.parameterTypes),
+        //   stuckType.computeUpperBound(
+        //     stuckType.parameterTypes,
+        //     noRigidTypeParameters,
+        //   ),
         // )
         return option.none
     }
@@ -817,14 +821,16 @@ export const withStuckApplicationsResolved = (type: Type): Type =>
         makeIntrinsicApplicationType(
           type.parameterTypes,
           type.reduce,
-          parameterTypes =>
+          (parameterTypes, rigidTypeParameters) =>
             withStuckApplicationsResolved(
-              type.computeUpperBound(parameterTypes),
+              type.computeUpperBound(parameterTypes, rigidTypeParameters),
             ),
           option.map(
             type.computeLowerBound,
-            computeLowerBound => parameterTypes =>
-              withStuckApplicationsResolved(computeLowerBound(parameterTypes)),
+            computeLowerBound => (parameterTypes, rigidTypeParameters) =>
+              withStuckApplicationsResolved(
+                computeLowerBound(parameterTypes, rigidTypeParameters),
+              ),
           ),
           type.functionKeyPath,
         ),
@@ -958,8 +964,8 @@ const reduceIntrinsicApplication = (
   reduce: (
     argumentValues: readonly SemanticGraph[],
   ) => Either<FunctionNodeCallError, Type>,
-  computeUpperBound: (parameterTypes: readonly Type[]) => Type,
-  computeLowerBound: Option<(parameterTypes: readonly Type[]) => Type>,
+  computeUpperBound: IntrinsicApplicationBound,
+  computeLowerBound: Option<IntrinsicApplicationBound>,
   functionKeyPath: Option<NonEmptyKeyPath>,
 ): Type => {
   const argumentPossibilities = parameterTypes.map(enumerateInhabitants)
@@ -996,7 +1002,7 @@ const reduceIndexedAccess = (object: Type, key: Type): Type => {
       key.kind === 'intrinsicApplication' &&
       containedTypeParameters(key).size === 0
     ) ?
-      key.computeUpperBound(key.parameterTypes)
+      key.computeUpperBound(key.parameterTypes, noRigidTypeParameters)
     : key
   return either.match(atomKeyPathComponentFromType(keyForIndexing), {
     left: _ =>
