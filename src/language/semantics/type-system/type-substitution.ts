@@ -376,60 +376,93 @@ const upperBoundOfResolvableStuckType = (
     some: concreteUpperBound,
   })
 
-/**
- * Finds concrete types for the `TypeParameter`s in `parameter` by locating the
- * corresponding position for each in `argument`.
- *
- * The types are not checked for consistency with each other, nor for
- * assignability to `argument`. Callers should use `supplyTypeArguments` to
- * create a concrete type and then perform any needed checks.
- */
-// TODO: Key the return with identity symbols instead of full `TypeParameter`s.
 export const getTypesForTypeParameters = ({
   parameterType,
   argumentType,
 }: {
   readonly parameterType: Type
   readonly argumentType: Type
-}): ReadonlyMap<TypeParameter, Type> => {
+}): ReadonlyMap<TypeParameter, Type> =>
+  new Map(
+    inferTypeArguments({ parameterType, argumentType })
+      .entries()
+      .map(([typeParameter, typeArgument]) => [
+        typeParameter,
+        typeArgument.type,
+      ]),
+  )
+
+export type InferredTypeArgument = {
+  readonly type: Type
+  /**
+   * Whether `type` is only an upper bound, e.g. one computed from a stuck type.
+   */
+  readonly isUpperBound: boolean
+}
+
+/**
+ * Finds concrete types for the `TypeParameter`s in `parameter` by locating the
+ * corresponding position for each in `argument`.
+ *
+ * The types are not checked for consistency with each other, nor for
+ * assignability to `argument`. Callers should use `supplyInferredTypeArguments`
+ * to create a concrete type and then perform any needed checks.
+ */
+// TODO: Key the return with identity symbols instead of full `TypeParameter`s.
+export const inferTypeArguments = ({
+  parameterType,
+  argumentType,
+}: {
+  readonly parameterType: Type
+  readonly argumentType: Type
+}): ReadonlyMap<TypeParameter, InferredTypeArgument> => {
   // Avoid infinite recursion when we hit the top type.
   if (isCanonicalTopType(parameterType)) {
     return new Map()
   } else if (argumentType.kind === 'intrinsicApplication') {
-    return getTypesForTypeParameters({
-      parameterType,
-      argumentType: replaceAllTypeParametersWithTheirConstraints(argumentType),
-    })
+    return asUpperBounds(
+      inferTypeArguments({
+        parameterType,
+        argumentType:
+          replaceAllTypeParametersWithTheirConstraints(argumentType),
+      }),
+    )
   } else if (argumentType.kind === 'application') {
-    const argumentUpperBound =
-      argumentType.function.kind === 'function' ?
-        supplyTypeArguments(
-          argumentType.function.signature.return,
-          getTypesForTypeParameters({
-            parameterType: argumentType.function.signature.parameter,
-            argumentType: argumentType.argument,
-          }),
+    return option.match(reduceStuckApplication(argumentType), {
+      some: reducedArgument =>
+        inferTypeArguments({ parameterType, argumentType: reducedArgument }),
+      none: _ => {
+        const argumentUpperBound = option.match(
+          resolveApplication(argumentType),
+          {
+            none: _ =>
+              replaceAllTypeParametersWithTheirConstraints(argumentType),
+            some: resolvedArgument => resolvedArgument,
+          },
         )
-      : replaceAllTypeParametersWithTheirConstraints(argumentType)
-
-    // When the stuck application's bound can't be resolved any further, no
-    // type arguments are derivable from it (and recursing would loop forever).
-    return argumentUpperBound === argumentType ?
-        new Map()
-      : getTypesForTypeParameters({
-          parameterType,
-          argumentType: argumentUpperBound,
-        })
+        // When the stuck application's bound can't be resolved any further, no
+        // type arguments are derivable from it (and recursing would loop
+        // forever).
+        return argumentUpperBound === argumentType ?
+            new Map()
+          : asUpperBounds(
+              inferTypeArguments({
+                parameterType,
+                argumentType: argumentUpperBound,
+              }),
+            )
+      },
+    })
   } else {
     return matchTypeFormat(parameterType, {
       function: parameterType =>
         argumentType.kind === 'function' ?
           new Map([
-            ...getTypesForTypeParameters({
+            ...inferTypeArguments({
               parameterType: parameterType.signature.return,
               argumentType: argumentType.signature.return,
             }),
-            ...getTypesForTypeParameters({
+            ...inferTypeArguments({
               parameterType: parameterType.signature.parameter,
               argumentType: argumentType.signature.parameter,
             }),
@@ -439,10 +472,12 @@ export const getTypesForTypeParameters = ({
       object: parameterType => {
         if (argumentType.kind !== 'object') {
           return argumentType.kind === 'parameter' ?
-              getTypesForTypeParameters({
-                parameterType,
-                argumentType: argumentType.constraint.assignableTo,
-              })
+              asUpperBounds(
+                inferTypeArguments({
+                  parameterType,
+                  argumentType: argumentType.constraint.assignableTo,
+                }),
+              )
             : new Map()
         } else {
           // Type parameters in excess bounds unify against everything the
@@ -470,8 +505,8 @@ export const getTypesForTypeParameters = ({
               ([key, childParameter]) => {
                 const childArgument = argumentType.children[key]
                 return childArgument === undefined ?
-                    new Map<TypeParameter, Type>()
-                  : getTypesForTypeParameters({
+                    new Map<TypeParameter, InferredTypeArgument>()
+                  : inferTypeArguments({
                       parameterType: childParameter,
                       argumentType: childArgument,
                     })
@@ -479,18 +514,18 @@ export const getTypesForTypeParameters = ({
             ),
             ...parameterType.excess.map(clause =>
               containedTypeParameters(clause.values).size === 0 ?
-                new Map<TypeParameter, Type>()
+                new Map<TypeParameter, InferredTypeArgument>()
                 // Excess bindings come last so type parameters prefer binding
                 // to required properties instead (when the same type parameter
                 // appears in both places).
-              : getTypesForTypeParameters({
+              : inferTypeArguments({
                   parameterType: clause.values,
                   argumentType: unmatchedArgumentBound(),
                 }),
             ),
           ].reduce(
             (types, typesFromChild) => new Map([...typesFromChild, ...types]),
-            new Map<TypeParameter, Type>(),
+            new Map<TypeParameter, InferredTypeArgument>(),
           )
         }
       },
@@ -520,7 +555,9 @@ export const getTypesForTypeParameters = ({
             rigidTypeParameters: noRigidTypeParameters,
           })
         ) ?
-          new Map([[parameterType, argumentType]])
+          new Map([
+            [parameterType, { type: argumentType, isUpperBound: false }],
+          ])
         : new Map(),
 
       union: parameterType => {
@@ -534,51 +571,84 @@ export const getTypesForTypeParameters = ({
               typeof member === 'string' ? [makeUnionType([member])] : [member],
             )
           : []
-        const argumentCandidates = [
-          argumentType,
-          ...unionMembersOf(argumentType),
-          // A type parameter argument may not fit any parameter member as a
-          // whole while its constraint's members do.
-          ...(argumentType.kind === 'parameter' ?
+        // A type parameter argument may not fit any parameter member as a
+        // whole while its constraint's members do.
+        const boundCandidates =
+          argumentType.kind === 'parameter' ?
             [
               argumentType.constraint.assignableTo,
               ...unionMembersOf(argumentType.constraint.assignableTo),
             ]
-          : []),
-        ]
+          : []
+        const typeArgumentsFrom =
+          (parameterMember: Type) => (candidate: Type) =>
+            (
+              isAssignable({
+                source: candidate,
+                target:
+                  replaceAllTypeParametersWithTheirConstraints(parameterMember),
+                rigidTypeParameters: noRigidTypeParameters,
+              })
+            ) ?
+              [
+                ...inferTypeArguments({
+                  parameterType: parameterMember,
+                  argumentType: candidate,
+                }),
+              ]
+            : []
         return [...parameterType.members]
           .flatMap(parameterMember =>
             typeof parameterMember === 'string' ?
               []
-            : argumentCandidates
-                .filter(candidate =>
-                  isAssignable({
-                    source: candidate,
-                    target:
-                      replaceAllTypeParametersWithTheirConstraints(
-                        parameterMember,
-                      ),
-                    rigidTypeParameters: noRigidTypeParameters,
-                  }),
-                )
-                .flatMap(candidate => [
-                  ...getTypesForTypeParameters({
-                    parameterType: parameterMember,
-                    argumentType: candidate,
-                  }),
-                ]),
+            : [
+                ...[argumentType, ...unionMembersOf(argumentType)].flatMap(
+                  typeArgumentsFrom(parameterMember),
+                ),
+                ...boundCandidates
+                  .flatMap(typeArgumentsFrom(parameterMember))
+                  .map(
+                    ([typeParameter, typeArgument]) =>
+                      [typeParameter, asUpperBound(typeArgument)] as const,
+                  ),
+              ],
           )
           .reduce(
-            (types, [parameter, type]) =>
-              types.has(parameter) ? types : (
-                new Map([...types, [parameter, type]])
+            (typeArguments, [typeParameter, typeArgument]) =>
+              typeArguments.has(typeParameter) ? typeArguments : (
+                new Map([...typeArguments, [typeParameter, typeArgument]])
               ),
-            new Map<TypeParameter, Type>(),
+            new Map<TypeParameter, InferredTypeArgument>(),
           )
       },
     })
   }
 }
+
+export const asUpperBounds = (
+  typeArguments: ReadonlyMap<TypeParameter, InferredTypeArgument>,
+): ReadonlyMap<TypeParameter, InferredTypeArgument> =>
+  new Map(
+    typeArguments
+      .entries()
+      .map(([typeParameter, typeArgument]) => [
+        typeParameter,
+        asUpperBound(typeArgument),
+      ]),
+  )
+
+const asUpperBound = (
+  typeArgument: InferredTypeArgument,
+): InferredTypeArgument => ({
+  type: typeArgument.type,
+  // Only the bottom type is narrower than a singleton type.
+  isUpperBound: !isSingleAtom(typeArgument.type),
+})
+
+const isSingleAtom = (type: Type) =>
+  type.kind === 'union' &&
+  type.members.size === 1 &&
+  [...type.members].every(member => typeof member === 'string')
 
 /**
  * Like `getTypesForTypeParameters`, but only for the applied function's own
@@ -834,9 +904,9 @@ export const applyTypeToArgumentType = (
   option.map(applicableFunctionSignatures(functionLikeType), signatures =>
     unionOfTypes(
       signatures.map(signature =>
-        supplyTypeArguments(
+        supplyInferredTypeArguments(
           signature.return,
-          getTypesForTypeParameters({
+          inferTypeArguments({
             parameterType: signature.parameter,
             argumentType,
           }),
@@ -850,9 +920,8 @@ export const applyTypeToArgumentType = (
  * return type with type arguments inferred from its argument (or `none` if its
  * function isn't concrete).
  *
- * This is an approximation which can be wider or narrower than what the
- * application will reduce to (instantiating type parameters can change which
- * type arguments are inferred).
+ * This is an approximation which can be wider than what the application will
+ * reduce to.
  */
 export const resolveApplication = (type: ApplicationType): Option<Type> =>
   type.function.kind === 'function' ?
@@ -959,9 +1028,9 @@ const reduceApplication = (
     .values()
     .some(identity => parametersStuckOn.has(identity))
   return !stillStuckOnParameter && functionType.kind === 'function' ?
-      supplyTypeArguments(
+      supplyInferredTypeArguments(
         functionType.signature.return,
-        getTypesForTypeParameters({
+        inferTypeArguments({
           parameterType: functionType.signature.parameter,
           argumentType: argumentType,
         }),
@@ -1226,3 +1295,86 @@ export const supplyTypeArguments = (
         supplyTypeArgument(partiallyAppliedType, typeParameter, typeArgument),
       type,
     )
+
+/**
+ * Like `supplyTypeArguments`, but supplies `nothing` in place of upper bounds
+ * where they would occur contravariantly (they're too wide there).
+ */
+export const supplyInferredTypeArguments = (
+  type: Type,
+  typeArguments: ReadonlyMap<TypeParameter, InferredTypeArgument>,
+): Type =>
+  typeArguments
+    .entries()
+    .reduce(
+      (partiallyAppliedType, [typeParameter, typeArgument]) =>
+        typeArgument.isUpperBound ?
+          supplyUpperBound(
+            partiallyAppliedType,
+            typeParameter,
+            typeArgument.type,
+            'covariant',
+          )
+        : supplyTypeArgument(
+            partiallyAppliedType,
+            typeParameter,
+            typeArgument.type,
+          ),
+      type,
+    )
+
+const supplyUpperBound = (
+  type: Type,
+  typeParameter: TypeParameter,
+  upperBound: Type,
+  variance: Variance,
+): Type => {
+  const supplyWithin = (part: Type, partVariance: Variance): Type =>
+    supplyUpperBound(part, typeParameter, upperBound, partVariance)
+  const flippedVariance =
+    variance === 'covariant' ? 'contravariant' : 'covariant'
+  const typeArgument = variance === 'covariant' ? upperBound : nothing
+  // Avoid infinite recursion when we hit the top type.
+  return isCanonicalTopType(type) ? type : (
+      matchTypeFormat(type, {
+        function: type =>
+          makeFunctionType({
+            parameter: supplyWithin(type.signature.parameter, flippedVariance),
+            return: supplyWithin(type.signature.return, variance),
+          }),
+        object: type =>
+          makeObjectType(
+            Object.fromEntries(
+              Object.entries(type.children).map(([key, child]) => [
+                key,
+                supplyWithin(child, variance),
+              ]),
+            ),
+            type.excess.map(clause => ({
+              keys: supplyWithin(clause.keys, flippedVariance),
+              values: supplyWithin(clause.values, variance),
+            })),
+          ),
+        union: type =>
+          unionOfTypes(
+            [...type.members].map(member =>
+              typeof member === 'string' ?
+                makeUnionType([member])
+              : supplyWithin(member, variance),
+            ),
+          ),
+        parameter: type =>
+          type.identity === typeParameter.identity ?
+            typeArgument
+          : supplyTypeArgument(type, typeParameter, typeArgument),
+        opaque: type => type,
+        // TODO: When this reduces, it can treat an upper bound as exact.
+        application: type =>
+          supplyTypeArgument(type, typeParameter, typeArgument),
+        indexedAccess: type =>
+          supplyTypeArgument(type, typeParameter, typeArgument),
+        intrinsicApplication: type =>
+          supplyTypeArgument(type, typeParameter, typeArgument),
+      })
+    )
+}

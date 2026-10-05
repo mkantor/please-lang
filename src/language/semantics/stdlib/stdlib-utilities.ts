@@ -44,9 +44,9 @@ import {
 import { containedTypeParameters } from '../type-system/type-parameter-analysis.js'
 import {
   argumentWithOwnTypeParametersInstantiated,
-  getTypesForTypeParameters,
+  inferTypeArguments,
   replaceFlexibleTypeParametersWithTheirConstraints,
-  supplyTypeArguments,
+  supplyInferredTypeArguments,
 } from '../type-system/type-substitution.js'
 import {
   parameterTypeDependsOnPrecedingParameters,
@@ -516,9 +516,9 @@ const refineReturnedFunctionType = (
   either.flatMap(
     typeFromSemanticGraph(argument, { objectsAreExact: true }),
     argumentType => {
-      const refinedReturnType = supplyTypeArguments(
+      const refinedReturnType = supplyInferredTypeArguments(
         returnedType,
-        getTypesForTypeParameters({
+        inferTypeArguments({
           parameterType,
           argumentType: argumentWithOwnTypeParametersInstantiated({
             argumentType,

@@ -3501,6 +3501,105 @@ testCases(
 
   [
     `{
+      f: (count: :Integer) => {
+        g: (value: :Integer) => { h: (y: :value) => :y, n: :count }
+        r: :g(:count + 1)
+        c: :r ~ { h: :Integer ~> :Integer }
+      }
+    }`,
+    result => {
+      assert(either.isLeft(result))
+      assert.deepEqual(result.value.kind, 'typeMismatch')
+    },
+  ],
+
+  [
+    `{
+      f: (count: :Integer) => {
+        g: (value: :Integer) => { h: (y: :value) => :y }
+        r: :g(:count + 1)
+        c: :r ~ { h: :Integer ~> :Integer }
+      }
+    }`,
+    result => {
+      assert(either.isLeft(result))
+      assert.deepEqual(result.value.kind, 'typeMismatch')
+    },
+  ],
+
+  [
+    `{
+      f: (o: (?t: { a: :Integer })) => {
+        g: (p: { a: :Integer }) => { h: (y: :p.a) => :y, b: :o }
+        r: :g(:o)
+        c: :r ~ { h: :Integer ~> :Integer }
+      }
+    }`,
+    result => {
+      assert(either.isLeft(result))
+      assert.deepEqual(result.value.kind, 'typeMismatch')
+    },
+  ],
+
+  [
+    `{
+      f: (count: :Integer) => {
+        g: (value: :Integer) => { h: (y: :value) => :y, n: :count }
+        r: :g(:count + 1)
+      }
+      k: (m: :Integer) => {
+        s: :f(:m).r
+        c: :s ~ { h: :Integer ~> :Integer }
+      }
+    }`,
+    result => {
+      assert(either.isLeft(result))
+      assert.deepEqual(result.value.kind, 'typeMismatch')
+    },
+  ],
+
+  [
+    `{
+      f: (count: :Integer) => {
+        g: (value: :Integer) => (other: (?b: :value)) => :other
+        r: :g(:count + 1)
+        c: :r ~ (:Integer ~> :Integer)
+      }
+    }`,
+    result => {
+      assert(either.isLeft(result))
+      assert.deepEqual(result.value.kind, 'typeMismatch')
+    },
+  ],
+
+  [
+    `{
+      f: (o: (?t: { a: :Integer, tag: x } | { a: :Integer, tag: y })) => {
+        g: (p: { a: :Integer }) => { h: (y: :p.a) => :y }
+        r: :g(:o)
+        c: :r ~ { h: :Integer ~> :Integer }
+      }
+    }`,
+    result => {
+      assert(either.isLeft(result))
+      assert.deepEqual(result.value.kind, 'typeMismatch')
+    },
+  ],
+
+  [
+    `{
+      f: (count: :Integer) => (mk: (n: :Integer) => { v: :n, c: :count }) => {
+        k: (x: { v: :Integer, c: :Integer }) => (y: :x.v) => :y
+        r: :k(:mk(5))(5)
+      }
+    }`,
+    result => {
+      assert(either.isRight(result))
+    },
+  ],
+
+  [
+    `{
       f: (n: :Integer) => {
         x: @if { :n > 0, then: :n, else: 0 }
         y: :x ~ @if { :n > 0, then: :n, else: 0 }
