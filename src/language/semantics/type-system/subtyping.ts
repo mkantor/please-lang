@@ -106,12 +106,8 @@ export const isAssignable = ({
             target: source.argument,
             rigidTypeParameters,
           })) ||
-        // When the stuck application's signature is concrete, it can be
-        // compared by what it would produce if it were reduced now. This
-        // allows stuck applications to be assigned to (rigid) type
+        // This allows stuck applications to be assigned to (rigid) type
         // parameters.
-        // TODO: That isn't always an upper bound on what it will produce (see
-        // `resolveApplication`), so this can accept too much.
         option.match(upperBoundOfStuckType(source), {
           none: _ => false,
           some: upperBound =>

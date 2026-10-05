@@ -91,10 +91,12 @@ import {
   applicableFunctionSignatures,
   applyKeyPathToType,
   argumentWithOwnTypeParametersInstantiated,
-  getTypesForTypeParameters,
+  asUpperBounds,
+  concreteUpperBound,
+  inferTypeArguments,
   replaceAllTypeParametersWithTheirConstraints,
+  supplyInferredTypeArguments,
   supplyTypeArgument,
-  supplyTypeArguments,
 } from './type-substitution.js'
 
 /**
@@ -645,7 +647,7 @@ const inferTypeImplementation = (
                   typeParametersWithinEnclosingParameterTypes,
               })
             const typeArgumentsInferredFrom = (argumentTypeToInferFrom: Type) =>
-              getTypesForTypeParameters({
+              inferTypeArguments({
                 parameterType: combinedParameterType,
                 argumentType: instantiated(argumentTypeToInferFrom),
               })
@@ -667,18 +669,26 @@ const inferTypeImplementation = (
               : option.none,
               {
                 none: _ =>
-                  supplyTypeArguments(combinedReturnType, typeArguments),
-                some: alternatives =>
+                  supplyInferredTypeArguments(
+                    combinedReturnType,
+                    typeArguments,
+                  ),
+                some: alternatives => {
+                  const argumentIsConcrete =
+                    concreteUpperBound(argumentType) === argumentType
                   // An argument's alternatives are checked with separate type
                   // arguments, so the return type is inferred the same way.
-                  unionOfTypes(
+                  return unionOfTypes(
                     alternatives.map(alternative =>
-                      supplyTypeArguments(
+                      supplyInferredTypeArguments(
                         combinedReturnType,
-                        typeArgumentsInferredFrom(alternative),
+                        argumentIsConcrete ?
+                          typeArgumentsInferredFrom(alternative)
+                        : asUpperBounds(typeArgumentsInferredFrom(alternative)),
                       ),
                     ),
-                  ),
+                  )
+                },
               },
             )
             const typeParametersMentionedInThisSignature =
