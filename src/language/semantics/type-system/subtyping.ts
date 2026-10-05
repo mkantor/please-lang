@@ -24,7 +24,6 @@ import {
   concreteUpperBound,
   getTypesForTypeParameters,
   reduceStuckApplication,
-  resolveApplication,
   supplyTypeArguments,
   upperBoundOfStuckType,
 } from './type-substitution.js'
@@ -111,18 +110,8 @@ export const isAssignable = ({
         // parameters.
         // TODO: That isn't always an upper bound on what it will produce (see
         // `resolveApplication`), so this can accept too much.
-        option.match(resolveApplication(source), {
-          none: _ => false,
-          some: resolvedSource =>
-            isAssignable({
-              source: resolvedSource,
-              target,
-              rigidTypeParameters,
-            }),
-        }) ||
         option.match(upperBoundOfStuckType(source), {
           none: _ => false,
-          // TODO: This case can also accept too much.
           some: upperBound =>
             isAssignable({ source: upperBound, target, rigidTypeParameters }),
         }),

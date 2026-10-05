@@ -3387,6 +3387,47 @@ testCases(
 
   [
     `{
+      f: (count: :Integer) => {
+        g: (value: :Integer) => { h: (y: :count) => :y }
+        r: :g(:count + 1)
+        c: :r ~ { h: :Integer ~> :Integer }
+      }
+    }`,
+    result => {
+      assert(either.isLeft(result))
+      assert.deepEqual(result.value.kind, 'typeMismatch')
+    },
+  ],
+
+  [
+    `{
+      f: (count: :Integer) => {
+        g: (value: :Integer) => { a: { h: (y: :count) => :y } }
+        r: :g(:count + 1)
+        s: :r.a.h(3)
+      }
+    }`,
+    result => {
+      assert(either.isLeft(result))
+      assert.deepEqual(result.value.kind, 'typeMismatch')
+    },
+  ],
+
+  [
+    `{
+      f: (count: :Integer) => {
+        g: (value: :Integer) => { x: :value, n: :count }
+        r: :g(:count)
+        c: :r.x ~ :count
+      }
+    }`,
+    result => {
+      assert(either.isRight(result))
+    },
+  ],
+
+  [
+    `{
       f: (n: :Integer) => {
         x: @if { :n > 0, then: :n, else: 0 }
         y: :x ~ @if { :n > 0, then: :n, else: 0 }

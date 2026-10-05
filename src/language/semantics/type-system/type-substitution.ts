@@ -293,10 +293,27 @@ export const alternativesOf = (type: Type): Option<readonly Type[]> => {
 
 /**
  * The most specific resolvable upper bound of a stuck type, or `none` when
- * nothing further can be resolved. It can still contain type parameters (e.g.
- * in an `@if`'s branches).
+ * nothing further can be resolved. It can still contain type parameters.
  */
 export const upperBoundOfStuckType = (
+  stuckType: ApplicationType | IndexedAccessType | IntrinsicApplicationType,
+): Option<Type> =>
+  option.match(resolvedStuckApplication(stuckType), {
+    // This is only a fallback since a type parameter's constraint isn't an
+    // upper bound where the type parameter occurs contravariantly.
+    none: _ => upperBoundFromConstraints(stuckType),
+    some: option.makeSome,
+  })
+
+const resolvedStuckApplication = (type: Type): Option<Type> =>
+  type.kind === 'application' ? resolveApplication(type)
+  : type.kind === 'indexedAccess' ?
+    option.map(resolvedStuckApplication(type.object), object =>
+      reduceIndexedAccess(object, type.key),
+    )
+  : option.none
+
+const upperBoundFromConstraints = (
   stuckType: ApplicationType | IndexedAccessType | IntrinsicApplicationType,
 ): Option<Type> => {
   const substituted =
