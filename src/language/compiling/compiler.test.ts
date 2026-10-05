@@ -3600,6 +3600,92 @@ testCases(
 
   [
     `{
+      f: (count: :Integer) => {
+        g: (value: :Integer) => { x: :value, n: :count }
+        y: { x: :count + 1, n: :count } ~ :g(:count + 1)
+      }
+    }`,
+    result => {
+      assert(either.isRight(result))
+    },
+  ],
+
+  [
+    `{
+      f: (count: :Integer) => {
+        g: (value: :Integer) => { x: :value, n: :count }
+        y: { x: :count + 2, n: :count } ~ :g(:count + 1)
+      }
+    }`,
+    result => {
+      assert(either.isLeft(result))
+      assert.deepEqual(result.value.kind, 'typeMismatch')
+    },
+  ],
+
+  [
+    `{
+      f: (n: :Integer) => (h: :Integer ~> { v: :Integer }) => {
+        g: (o: { v: ?a }) => { k: (y: :a) => 5, n: :n }
+        r: { k: (y: 5) => 5, n: :n } ~ :g(:h(1))
+      }
+    }`,
+    result => {
+      assert(either.isLeft(result))
+      assert.deepEqual(result.value.kind, 'typeMismatch')
+    },
+  ],
+
+  [
+    `{
+      f: (h: :Integer ~> :Integer) => {
+        g: (v: ?a) => { x: :v, k: (y: :a) => :y }
+        r: :g(:h(1)).k(:h(1))
+      }
+    }`,
+    result => {
+      assert(either.isRight(result))
+    },
+  ],
+
+  [
+    `{
+      f: (n: :Integer) => (m: :Integer) => :n + :m
+      g: (n: :Integer) => (m: :Integer) => :n + :m
+      r: :f ~ :g
+    }`,
+    result => {
+      assert(either.isRight(result))
+    },
+  ],
+
+  // These take exponential time if any level is checked more than once.
+  [
+    `{
+      f: (x: :Integer) => {
+        g: (y: :x + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1) => :y
+        r: :g(:x + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1)
+      }
+    }`,
+    result => {
+      assert(either.isRight(result))
+    },
+  ],
+
+  [
+    `{
+      f: (count: :Integer) => {
+        g: (value: :Integer) => :value + :count
+        r: :g(:g(:g(:g(:g(:g(:g(:g(:g(:g(:g(:g(:g(:g(:g(:g(:g(:g(:g(:g(:g(:g(:g(:g(:g(:g(:g(:g(:g(:g(1))))))))))))))))))))))))))))))
+      }
+    }`,
+    result => {
+      assert(either.isRight(result))
+    },
+  ],
+
+  [
+    `{
       f: (n: :Integer) => {
         x: @if { :n > 0, then: :n, else: 0 }
         y: :x ~ @if { :n > 0, then: :n, else: 0 }

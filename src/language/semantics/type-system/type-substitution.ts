@@ -420,37 +420,43 @@ export const inferTypeArguments = ({
   if (isCanonicalTopType(parameterType)) {
     return new Map()
   } else if (argumentType.kind === 'intrinsicApplication') {
-    return asUpperBounds(
-      inferTypeArguments({
-        parameterType,
-        argumentType:
-          replaceAllTypeParametersWithTheirConstraints(argumentType),
-      }),
-    )
+    return parameterType.kind === 'parameter' ?
+        typeArgumentFor(parameterType, argumentType)
+      : asUpperBounds(
+          inferTypeArguments({
+            parameterType,
+            argumentType:
+              replaceAllTypeParametersWithTheirConstraints(argumentType),
+          }),
+        )
   } else if (argumentType.kind === 'application') {
     return option.match(reduceStuckApplication(argumentType), {
       some: reducedArgument =>
         inferTypeArguments({ parameterType, argumentType: reducedArgument }),
       none: _ => {
-        const argumentUpperBound = option.match(
-          resolveApplication(argumentType),
-          {
-            none: _ =>
-              replaceAllTypeParametersWithTheirConstraints(argumentType),
-            some: resolvedArgument => resolvedArgument,
-          },
-        )
-        // When the stuck application's bound can't be resolved any further, no
-        // type arguments are derivable from it (and recursing would loop
-        // forever).
-        return argumentUpperBound === argumentType ?
-            new Map()
-          : asUpperBounds(
-              inferTypeArguments({
-                parameterType,
-                argumentType: argumentUpperBound,
-              }),
-            )
+        if (parameterType.kind === 'parameter') {
+          return typeArgumentFor(parameterType, argumentType)
+        } else {
+          const argumentUpperBound = option.match(
+            resolveApplication(argumentType),
+            {
+              none: _ =>
+                replaceAllTypeParametersWithTheirConstraints(argumentType),
+              some: resolvedArgument => resolvedArgument,
+            },
+          )
+          // When the stuck application's bound can't be resolved any further, no
+          // type arguments are derivable from it (and recursing would loop
+          // forever).
+          return argumentUpperBound === argumentType ?
+              new Map()
+            : asUpperBounds(
+                inferTypeArguments({
+                  parameterType,
+                  argumentType: argumentUpperBound,
+                }),
+              )
+        }
       },
     })
   } else {
@@ -545,20 +551,7 @@ export const inferTypeArguments = ({
       // Likewise, a stuck intrinsic application yields no bindings.
       intrinsicApplication: _ => new Map(),
 
-      parameter: parameterType =>
-        (
-          isAssignable({
-            source: argumentType,
-            target: replaceAllTypeParametersWithTheirConstraints(
-              parameterType.constraint.assignableTo,
-            ),
-            rigidTypeParameters: noRigidTypeParameters,
-          })
-        ) ?
-          new Map([
-            [parameterType, { type: argumentType, isUpperBound: false }],
-          ])
-        : new Map(),
+      parameter: parameterType => typeArgumentFor(parameterType, argumentType),
 
       union: parameterType => {
         // Union members as additional candidates enable alignment between
@@ -624,6 +617,22 @@ export const inferTypeArguments = ({
     })
   }
 }
+
+const typeArgumentFor = (
+  typeParameter: TypeParameter,
+  argumentType: Type,
+): ReadonlyMap<TypeParameter, InferredTypeArgument> =>
+  (
+    isAssignable({
+      source: argumentType,
+      target: replaceAllTypeParametersWithTheirConstraints(
+        typeParameter.constraint.assignableTo,
+      ),
+      rigidTypeParameters: noRigidTypeParameters,
+    })
+  ) ?
+    new Map([[typeParameter, { type: argumentType, isUpperBound: false }]])
+  : new Map()
 
 export const asUpperBounds = (
   typeArguments: ReadonlyMap<TypeParameter, InferredTypeArgument>,
@@ -929,21 +938,42 @@ export const resolveApplication = (type: ApplicationType): Option<Type> =>
   : option.none
 
 /**
- * What a stuck application will definitively reduce to, if that's knowable
- * (i.e. its function is concrete, its argument contains no type parameters, and
- * its function's parameter type doesn't mention the type parameters it's stuck
- * on). This is NOT an approximation like `resolveApplication`.
+ * What a stuck application will reduce to, if that's already determined. Unlike
+ * `resolveApplication`, this is precise.
  */
-export const reduceStuckApplication = (type: ApplicationType): Option<Type> =>
-  (
+export const reduceStuckApplication = (type: ApplicationType): Option<Type> => {
+  if (
     type.function.kind === 'function' &&
-    typeParameterIdentitiesWithinType(type.argument).size === 0 &&
     typeParameterIdentitiesWithinType(
       type.function.signature.parameter,
     ).isDisjointFrom(type.parametersStuckOn)
-  ) ?
-    applyTypeToArgumentType(type.function, type.argument)
-  : option.none
+  ) {
+    const { signature } = type.function
+    const typeArguments = inferTypeArguments({
+      parameterType: signature.parameter,
+      argumentType: type.argument,
+    })
+    return (
+        typeParameterIdentitiesWithinType(type.argument).size === 0 ||
+          areExactAndComplete(typeArguments, signature.parameter)
+      ) ?
+        option.makeSome(
+          supplyInferredTypeArguments(signature.return, typeArguments),
+        )
+      : option.none
+  } else {
+    return option.none
+  }
+}
+
+const areExactAndComplete = (
+  typeArguments: ReadonlyMap<TypeParameter, InferredTypeArgument>,
+  parameterType: Type,
+): boolean =>
+  typeArguments.values().every(({ isUpperBound }) => !isUpperBound) &&
+  typeParameterIdentitiesWithinType(parameterType).isSubsetOf(
+    new Set(typeArguments.keys().map(({ identity }) => identity)),
+  )
 
 /**
  * Recursively replace stuck applications with what they would produce if they

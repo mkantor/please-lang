@@ -55,6 +55,24 @@ const hoverCases = testCases(
 testCases(
   (source: string) => hoverIn(source, 'f:'),
   source => source,
+)('the type of every keyword expression', [
+  ['{ f: :identity(1) }', 'f :: 1'], // @apply
+  ['{ f: (1 + 1) ~ :Integer }', 'f :: 2'], // @check
+  ['{ f: a => :a }', 'f :: ?a ~> :a'], // @function
+  ['{ f: (a: ?T) => :a }', 'f :: ?T ~> :T'], // @hole
+  ['{ f: @if { true, then: 1, else: 2 } }', 'f :: 1'], // @if
+  ['{ g: { h: 1 }, f: :g.h }', 'f :: 1'], // @index
+  ['{ g: 1, f: :g }', 'f :: 1'], // @lookup
+  ['{ f: { [:Atom]: :Integer } }', 'f :: { [:Atom]: :Integer }'], // @object
+  ['{ f: @panic }', 'f :: :Nothing'], // @panic
+  ['{ f: @runtime { context => 1 } }', 'f :: 1'], // @runtime
+  ['{ f: @todo }', 'f :: {||}'], // @todo
+  ['{ f: 1 | 2 }', 'f :: 1 | 2'], // @union
+])
+
+testCases(
+  (source: string) => hoverIn(source, 'f:'),
+  source => source,
 )('intrinsic applications where they occur contravariantly', [
   [
     '{ f: (count: :Integer) => (y: :count + 1) => :y }',
@@ -70,22 +88,27 @@ testCases(
   ],
 ])
 
-testCases(
-  (source: string) => hoverIn(source, 'f:'),
-  source => source,
-)('the type of every keyword expression', [
-  ['{ f: :identity(1) }', 'f :: 1'], // @apply
-  ['{ f: (1 + 1) ~ :Integer }', 'f :: 2'], // @check
-  ['{ f: a => :a }', 'f :: ?a ~> :a'], // @function
-  ['{ f: (a: ?T) => :a }', 'f :: ?T ~> :T'], // @hole
-  ['{ f: @if { true, then: 1, else: 2 } }', 'f :: 1'], // @if
-  ['{ g: { h: 1 }, f: :g.h }', 'f :: 1'], // @index
-  ['{ g: 1, f: :g }', 'f :: 1'], // @lookup
-  ['{ f: { [:Atom]: :Integer } }', 'f :: { [:Atom]: :Integer }'], // @object
-  ['{ f: @panic }', 'f :: :Nothing'], // @panic
-  ['{ f: @runtime { context => 1 } }', 'f :: 1'], // @runtime
-  ['{ f: @todo }', 'f :: {||}'], // @todo
-  ['{ f: 1 | 2 }', 'f :: 1 | 2'], // @union
+hoverCases('stuck arguments', [
+  [
+    [
+      '(n: :NaturalNumber) => (divisor: :NaturalNumber) => @if { :divisor * :divisor > :n, then: true, else: false }',
+      '@if',
+    ],
+    [
+      '@if { :divisor * :divisor > :n, then: true, else: false } :: @if {',
+      '  condition: :divisor integer.multiply :divisor integer.is_greater_than :n',
+      '  then: true',
+      '  else: false',
+      '}',
+    ].join('\n'),
+  ],
+  [
+    [
+      '{ f: (count: :Integer) => { g: (value: :Integer) => { h: (y: :value) => :y }, r: :g(:count + 1) } }',
+      'r:',
+    ],
+    'r :: {| h: ((:count ~ :Integer) integer.add 1) ~> :Integer |}',
+  ],
 ])
 
 testCases(

@@ -44,6 +44,8 @@ import {
   applyTypeToArgumentType,
   enumerateInhabitants,
   getTypesForTypeParameters,
+  inferTypeArguments,
+  reduceStuckApplication,
   supplyTypeArgument,
 } from './type-substitution.js'
 
@@ -816,8 +818,51 @@ supplyTypeArgumentSuite('keeping parts which do not change', [
   ],
 ])
 
+test('a bare type parameter is bound to a stuck argument exactly', () => {
+  assert.deepEqual(
+    [
+      ...inferTypeArguments({
+        parameterType: B,
+        argumentType: stuckIntrinsicApplicationOfA,
+      }),
+    ],
+    [[B, { type: stuckIntrinsicApplicationOfA, isUpperBound: false }]],
+  )
+})
+
+test('a type argument inferred from part of a stuck argument is an upper bound', () => {
+  assert.deepEqual(
+    [
+      ...inferTypeArguments({
+        parameterType: makeObjectType({ b: B }),
+        argumentType: makeIntrinsicApplicationType(
+          [A],
+          describeReducedArguments,
+          _parameterTypes => makeObjectType({ b: atom }),
+          optionAdt.none,
+          optionAdt.none,
+        ),
+      }),
+    ],
+    [[B, { type: atom, isUpperBound: true }]],
+  )
+})
+
 const boundedByA = makeTypeParameter('m', {
   assignableTo: makeObjectType({ tag: A }),
+})
+
+test('a stuck application is not reduced while a type parameter in a constraint is unknown', () => {
+  assert.deepEqual(
+    reduceStuckApplication(
+      makeApplicationType(
+        makeFunctionType({ parameter: boundedByA, return: A }),
+        makeObjectType({ tag: B }),
+        new Set(),
+      ),
+    ),
+    optionAdt.none,
+  )
 })
 
 supplyTypeArgumentSuite(
