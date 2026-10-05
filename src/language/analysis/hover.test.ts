@@ -55,6 +55,24 @@ const hoverCases = testCases(
 testCases(
   (source: string) => hoverIn(source, 'f:'),
   source => source,
+)('intrinsic applications where they occur contravariantly', [
+  [
+    '{ f: (count: :Integer) => (y: :count + 1) => :y }',
+    'f :: (?count: :Integer) ~> (:count integer.add 1) ~> :Integer',
+  ],
+  [
+    '{ f: :match({ some: (a: :Integer) => :a, none: _ => 0 }) }',
+    'f :: (?matchee: :Option(:Integer)) ~> :Integer',
+  ],
+  [
+    '{ f: (b: :Boolean) => (y: :atom.append(@if { :b, then: a, else: c })(x)) => :y }',
+    'f :: :Boolean ~> :Nothing ~> :Atom',
+  ],
+])
+
+testCases(
+  (source: string) => hoverIn(source, 'f:'),
+  source => source,
 )('the type of every keyword expression', [
   ['{ f: :identity(1) }', 'f :: 1'], // @apply
   ['{ f: (1 + 1) ~ :Integer }', 'f :: 2'], // @check
