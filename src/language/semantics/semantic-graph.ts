@@ -642,10 +642,13 @@ const typeToSemanticGraphImplementation = (
    */
   const conditionAsWritten = (condition: Type): SemanticGraph =>
     condition.kind === 'intrinsicApplication' ?
-      option.match(intrinsicApplicationAsWritten(condition, recurseWithinIf), {
-        none: _ => recurseWithinIf(condition),
-        some: written => written,
-      })
+      option.match(
+        intrinsicApplicationAsWritten(condition, conditionAsWritten),
+        {
+          none: _ => recurseWithinIf(condition),
+          some: written => written,
+        },
+      )
     : recurseWithinIf(condition)
 
   const intrinsicApplicationAsWritten = (

@@ -121,9 +121,6 @@ export const isAssignable = ({
             // target's parameter type. For example, when checking whether
             // `?a ~> :Option(:a)` is assignable to `1 ~> :Option(1)`, `a` is
             // instantiated as `1`.
-            // TODO: A function whose result mentions two of its type
-            // parameters (e.g. `(n: :Integer) => (m: :Integer) => :n + :m`)
-            // isn't assignable to its own type.
             option.match(
               typeArgumentsForSourceFunction(
                 source.signature.parameter,
@@ -200,11 +197,6 @@ export const isAssignable = ({
           ),
           target,
           rigidTypeParameters,
-        }) ||
-        option.match(upperBoundOfStuckType(source), {
-          none: _ => false,
-          some: upperBound =>
-            isAssignable({ source: upperBound, target, rigidTypeParameters }),
         }),
       object: source =>
         matchTypeFormat(target, {
@@ -450,16 +442,23 @@ const isSameIntrinsicApplication = (
     const targetParameterType = target.parameterTypes[index]
     return (
       targetParameterType !== undefined &&
-      isAssignable({
-        source: sourceParameterType,
-        target: targetParameterType,
-        rigidTypeParameters,
-      }) &&
-      isAssignable({
-        source: targetParameterType,
-        target: sourceParameterType,
-        rigidTypeParameters,
-      })
+      // Checking nested applications both ways would take exponential time.
+      (targetParameterType.kind === 'intrinsicApplication' ?
+        isSameIntrinsicApplication(
+          sourceParameterType,
+          targetParameterType,
+          rigidTypeParameters,
+        )
+      : isAssignable({
+          source: sourceParameterType,
+          target: targetParameterType,
+          rigidTypeParameters,
+        }) &&
+        isAssignable({
+          source: targetParameterType,
+          target: sourceParameterType,
+          rigidTypeParameters,
+        }))
     )
   })
 
