@@ -52,7 +52,9 @@ export const isAssignable = ({
       })
 
   return (
-    source === target || // in this case there's no reason to spend time checking structural assignability
+    // This isn't only an optimization: comparing some stuck types structurally
+    // can reject identical types.
+    source === target ||
     // A stuck application target can be compared by what it reduces to. When
     // the source is also an application, the source case below compares them
     // structurally.

@@ -773,6 +773,49 @@ supplyTypeArgumentSuite('supplying type arguments within excess bounds', [
   [[object, A, atom], object],
 ])
 
+const stuckApplicationOfA = makeApplicationType(
+  makeFunctionType({ parameter: A, return: A }),
+  A,
+  new Set([A.identity]),
+)
+const stuckIntrinsicApplicationOfA = makeIntrinsicApplicationType(
+  [A],
+  describeReducedArguments,
+  computeUpperBound,
+  optionAdt.none,
+  optionAdt.none,
+)
+
+const everyFormatMentioningA = makeObjectType(
+  {
+    a: stuckApplicationOfA,
+    b: makeFunctionType({
+      parameter: stuckIntrinsicApplicationOfA,
+      return: makeUnionType(['x', makeObjectType({ c: A })]),
+    }),
+    d: makeIndexedAccessType(makeObjectType({ x: atom }), A),
+    e: makeTypeParameter('e', { assignableTo: makeObjectType({ a: A }) }),
+  },
+  [{ keys: atom, values: A }],
+)
+
+supplyTypeArgumentSuite('keeping parts which do not change', [
+  [
+    [everyFormatMentioningA, B, atom],
+    result => {
+      assert.equal(result, everyFormatMentioningA)
+    },
+  ],
+  [
+    [makeObjectType({ a: stuckApplicationOfA, b: B }), B, atom],
+    result => {
+      assert(result.kind === 'object')
+      assert.equal(result.children['a'], stuckApplicationOfA)
+      assert.equal(result.children['b'], atom)
+    },
+  ],
+])
+
 const boundedByA = makeTypeParameter('m', {
   assignableTo: makeObjectType({ tag: A }),
 })

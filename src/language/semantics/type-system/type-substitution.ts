@@ -1,6 +1,5 @@
 import either, { type Either } from '@matt.kantor/either'
 import option, { type Option } from '@matt.kantor/option'
-import type { Writable } from '../../../utility-types.js'
 import type { FunctionNodeCallError } from '../function-node.js'
 import type { NonEmptyKeyPath } from '../key-path.js'
 import { objectNodeFromOrderedEntries } from '../object-node.js'
@@ -29,7 +28,7 @@ import {
   type IntrinsicApplicationType,
 } from './type-formats/intrinsic-application-type.js'
 import { matchTypeFormat } from './type-formats/match-type-format.js'
-import { makeObjectType, type ObjectType } from './type-formats/object-type.js'
+import { makeObjectType } from './type-formats/object-type.js'
 import {
   makeTypeParameter,
   typeParameterWithConstraint,
@@ -1114,99 +1113,103 @@ export const supplyTypeArgument = (
   typeParameter: TypeParameter,
   typeArgument: Type,
 ): Type => {
+  // Unchanged parts aren't copied, since `isAssignable` can reject a copy of a
+  // stuck type.
+  const supplyWithin = (part: Type): Type =>
+    supplyTypeArgument(part, typeParameter, typeArgument)
   // Avoid infinite recursion when we hit the top type.
-  if (isCanonicalTopType(type)) {
-    return type
-  } else {
-    return matchTypeFormat(type, {
-      function: type =>
-        makeFunctionType({
-          parameter: supplyTypeArgument(
-            type.signature.parameter,
-            typeParameter,
-            typeArgument,
-          ),
-          return: supplyTypeArgument(
-            type.signature.return,
-            typeParameter,
-            typeArgument,
-          ),
-        }),
-      object: type => {
-        const substitutedChildren: Writable<ObjectType['children']> = {}
-        for (const [key, child] of Object.entries(type.children)) {
-          substitutedChildren[key] = supplyTypeArgument(
-            child,
-            typeParameter,
-            typeArgument,
+  return isCanonicalTopType(type) ? type : (
+      matchTypeFormat(type, {
+        function: type => {
+          const parameter = supplyWithin(type.signature.parameter)
+          const returnType = supplyWithin(type.signature.return)
+          return (
+              parameter === type.signature.parameter &&
+                returnType === type.signature.return
+            ) ?
+              type
+            : makeFunctionType({ parameter, return: returnType })
+        },
+        object: type => {
+          const children = Object.entries(type.children).map(
+            ([key, child]) => [key, supplyWithin(child)] as const,
           )
-        }
-        return makeObjectType(
-          substitutedChildren,
-          type.excess.map(clause => ({
-            keys: supplyTypeArgument(clause.keys, typeParameter, typeArgument),
-            values: supplyTypeArgument(
-              clause.values,
-              typeParameter,
-              typeArgument,
-            ),
-          })),
-        )
-      },
-      application: type =>
-        reduceApplication(
-          supplyTypeArgument(type.function, typeParameter, typeArgument),
-          supplyTypeArgument(type.argument, typeParameter, typeArgument),
-          type.parametersStuckOn,
-        ),
-      intrinsicApplication: type =>
-        reduceIntrinsicApplication(
-          type.parameterTypes.map(parameterType =>
-            supplyTypeArgument(parameterType, typeParameter, typeArgument),
-          ),
-          type.reduce,
-          type.computeUpperBound,
-          type.computeLowerBound,
-          type.functionKeyPath,
-        ),
-      indexedAccess: type =>
-        reduceIndexedAccess(
-          supplyTypeArgument(type.object, typeParameter, typeArgument),
-          supplyTypeArgument(type.key, typeParameter, typeArgument),
-        ),
-      opaque: type => type,
-      parameter: type =>
-        type.identity === typeParameter.identity ?
-          typeArgument
-        : typeParameterWithConstraint(
-            type,
-            // A parameter which isn't the one being supplied may still mention
-            // it in the constraint.
-            supplyTypeArgument(
-              type.constraint.assignableTo,
-              typeParameter,
-              typeArgument,
-            ),
-          ),
-      union: type =>
-        makeUnionType(
-          [...type.members].flatMap(member => {
-            if (typeof member === 'string') {
-              return member
-            } else {
-              const substitutedMember = supplyTypeArgument(
-                member,
-                typeParameter,
-                typeArgument,
+          const excess = type.excess.map(clause => {
+            const keys = supplyWithin(clause.keys)
+            const values = supplyWithin(clause.values)
+            return keys === clause.keys && values === clause.values ?
+                clause
+              : { keys, values }
+          })
+          return (
+              children.every(([key, child]) => child === type.children[key]) &&
+                excess.every((clause, index) => clause === type.excess[index])
+            ) ?
+              type
+            : makeObjectType(Object.fromEntries(children), excess)
+        },
+        application: type => {
+          const functionType = supplyWithin(type.function)
+          const argument = supplyWithin(type.argument)
+          return functionType === type.function && argument === type.argument ?
+              type
+            : reduceApplication(functionType, argument, type.parametersStuckOn)
+        },
+        intrinsicApplication: type => {
+          const parameterTypes = type.parameterTypes.map(supplyWithin)
+          return (
+              parameterTypes.every(
+                (parameterType, index) =>
+                  parameterType === type.parameterTypes[index],
               )
-              return substitutedMember.kind === 'union' ?
-                  [...substitutedMember.members]
-                : [substitutedMember]
-            }
-          }),
-        ),
-    })
-  }
+            ) ?
+              type
+            : reduceIntrinsicApplication(
+                parameterTypes,
+                type.reduce,
+                type.computeUpperBound,
+                type.computeLowerBound,
+                type.functionKeyPath,
+              )
+        },
+        indexedAccess: type => {
+          const object = supplyWithin(type.object)
+          const key = supplyWithin(type.key)
+          return object === type.object && key === type.key ?
+              type
+            : reduceIndexedAccess(object, key)
+        },
+        opaque: type => type,
+        parameter: type =>
+          type.identity === typeParameter.identity ?
+            typeArgument
+          : typeParameterWithConstraint(
+              type,
+              // A parameter which isn't the one being supplied may still mention
+              // it in the constraint.
+              supplyWithin(type.constraint.assignableTo),
+            ),
+        union: type => {
+          const members = [...type.members]
+          const substitutedMembers = members.map(member =>
+            typeof member === 'string' ? member : supplyWithin(member),
+          )
+          return (
+              substitutedMembers.every(
+                (member, index) => member === members[index],
+              )
+            ) ?
+              type
+            : makeUnionType(
+                substitutedMembers.flatMap(member =>
+                  typeof member !== 'string' && member.kind === 'union' ?
+                    [...member.members]
+                  : [member],
+                ),
+              )
+        },
+      })
+    )
 }
 
 /** @see `supplyTypeArgument` */
