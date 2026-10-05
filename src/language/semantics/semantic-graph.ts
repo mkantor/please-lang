@@ -756,22 +756,38 @@ const typeToSemanticGraphImplementation = (
                   recurseWithSameTypeParameters(firstMember)
                 )
             } else {
-              return makeUnionExpression(
-                objectNodeFromOrderedEntries(
-                  [...type.members]
-                    .flatMap(member =>
-                      membersOfRenderedType(
-                        typeof member === 'string' ? member : (
-                          recurseWithSameTypeParameters(member)
-                        ),
-                      ),
-                    )
-                    .map((renderedMember, index) => [
-                      String(index),
-                      renderedMember,
-                    ]),
+              // Distinct members can render the same, e.g. stuck intrinsic
+              // applications shown as their bounds.
+              const renderedMembers = [...type.members].flatMap(member =>
+                membersOfRenderedType(
+                  typeof member === 'string' ? member : (
+                    recurseWithSameTypeParameters(member)
+                  ),
                 ),
               )
+              const memberTexts = renderedMembers.map(renderedMember =>
+                stringifySemanticGraphForEndUser(renderedMember),
+              )
+              const distinctRenderedMembers = renderedMembers.filter(
+                (_renderedMember, index) =>
+                  memberTexts.findIndex(text => text === memberTexts[index]) ===
+                  index,
+              )
+              const [firstDistinctMember, ...remainingDistinctMembers] =
+                distinctRenderedMembers
+              return (
+                  firstDistinctMember !== undefined &&
+                    remainingDistinctMembers.length === 0
+                ) ?
+                  firstDistinctMember
+                : makeUnionExpression(
+                    objectNodeFromOrderedEntries(
+                      distinctRenderedMembers.map((renderedMember, index) => [
+                        String(index),
+                        renderedMember,
+                      ]),
+                    ),
+                  )
             }
           }
         },

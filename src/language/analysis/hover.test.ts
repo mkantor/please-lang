@@ -107,6 +107,8 @@ testCases(
     '{ f: {| [:Integer]: :Atom |} | {| [:NaturalNumber]: :Boolean |} }',
     'f :: {| [:Integer]: :Atom |}',
   ],
+  ['{ f: (n: :Integer) => (:n + 1) | (:n + 2) }', 'f :: :Integer ~> :Integer'],
+  ['{ f: ((x: :Atom) => :x) | ((x: :Atom) => :x) }', 'f :: (?x: :Atom) ~> :x'],
 ])
 
 testCases(
