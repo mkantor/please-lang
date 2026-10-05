@@ -645,7 +645,7 @@ const asUpperBound = (
   isUpperBound: !isSingleAtom(typeArgument.type),
 })
 
-const isSingleAtom = (type: Type) =>
+export const isSingleAtom = (type: Type) =>
   type.kind === 'union' &&
   type.members.size === 1 &&
   [...type.members].every(member => typeof member === 'string')

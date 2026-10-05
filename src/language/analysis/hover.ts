@@ -24,6 +24,7 @@ import {
   rigidTypeParameterIdentities,
   stringifyResolvedTypeForEndUser,
   supplyTypeArguments,
+  typeAsDisplayed,
   typeKeyPathFromObjectNode,
   type ExpressionContext,
   type FunctionType,
@@ -153,7 +154,7 @@ const typeAtApplication = (
       argumentTypes =>
         instantiatedFunctionType(
           functionType,
-          argumentTypes,
+          argumentTypes.map(typeAsDisplayed),
           typeParametersInScope,
         ),
     ),

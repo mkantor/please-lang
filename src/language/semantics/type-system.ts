@@ -42,6 +42,7 @@ export {
   argumentWithOwnTypeParametersInstantiated,
   getTypesForFlexibleTypeParameters,
   getTypesForTypeParameters,
+  isSingleAtom,
   replaceAllTypeParametersWithTheirConstraints,
   replaceFlexibleTypeParametersWithTheirConstraints,
   supplyTypeArgument,
