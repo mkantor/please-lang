@@ -70,7 +70,7 @@ export const hoverAt = (
     }),
   )
 
-type HoverTarget = {
+export type HoverTarget = {
   readonly span: Span // The span that was pointed at.
   readonly keyPath: KeyPath // From the program root.
   readonly role: TargetRole
@@ -104,7 +104,7 @@ type TargetRole =
    */
   | { readonly kind: 'other' }
 
-const hoverTargetAt = (
+export const hoverTargetAt = (
   program: ParsedProgram,
   offset: number,
 ): Option<HoverTarget> =>
@@ -477,7 +477,7 @@ const inferenceContextAt = (
  * type position plain objects represent open types (in other locations they're
  * closed).
  */
-const isWithinTypeAnnotation = (
+export const isWithinTypeAnnotation = (
   program: ParsedProgram,
   keyPath: KeyPath,
 ): boolean =>
