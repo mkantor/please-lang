@@ -16,7 +16,10 @@ import {
   unionOfTypes,
   type UnionType,
 } from './type-formats/union-type.js'
-import { containedTypeParameters } from './type-parameter-analysis.js'
+import {
+  containedTypeParameters,
+  typeParameterIdentitiesWithinType,
+} from './type-parameter-analysis.js'
 import {
   concreteUpperBound,
   getTypesForTypeParameters,
@@ -26,17 +29,28 @@ import {
   upperBoundOfStuckType,
 } from './type-substitution.js'
 
+export const noRigidTypeParameters: ReadonlySet<symbol> = new Set()
+
 export const isAssignable = ({
   source: rawSource,
   target: rawTarget,
+  rigidTypeParameters,
 }: {
   readonly source: Type | Atom
   readonly target: Type | Atom
+  readonly rigidTypeParameters: ReadonlySet<symbol>
 }): boolean => {
   const source =
     typeof rawSource === 'string' ? makeUnionType([rawSource]) : rawSource
   const target =
     typeof rawTarget === 'string' ? makeUnionType([rawTarget]) : rawTarget
+  const isAssignableFromUnion =
+    (unionSource: UnionType) => (nonUnionTarget: Exclude<Type, UnionType>) =>
+      isUnionAssignableToNonUnion({
+        source: unionSource,
+        target: nonUnionTarget,
+        rigidTypeParameters,
+      })
 
   return (
     source === target || // in this case there's no reason to spend time checking structural assignability
@@ -47,18 +61,20 @@ export const isAssignable = ({
       source.kind !== 'application' &&
       option.match(reduceStuckApplication(target), {
         none: _ => false,
-        some: reducedTarget => isAssignable({ source, target: reducedTarget }),
+        some: reducedTarget =>
+          isAssignable({ source, target: reducedTarget, rigidTypeParameters }),
       })) ||
     // A stuck intrinsic application's result isn't known yet, so a source
     // must be assignable to whatever it turns out to be.
     (target.kind === 'intrinsicApplication' &&
-      (isSameIntrinsicApplication(source, target) ||
+      (isSameIntrinsicApplication(source, target, rigidTypeParameters) ||
         option.match(target.computeLowerBound, {
           none: _ => false,
           some: computeLowerBound =>
             isAssignable({
               source,
               target: computeLowerBound(target.parameterTypes),
+              rigidTypeParameters,
             }),
         }))) ||
     matchTypeFormat(source, {
@@ -69,18 +85,22 @@ export const isAssignable = ({
           isAssignable({
             source: source.function,
             target: target.function,
+            rigidTypeParameters,
           }) &&
           isAssignable({
             source: target.function,
             target: source.function,
+            rigidTypeParameters,
           }) &&
           isAssignable({
             source: source.argument,
             target: target.argument,
+            rigidTypeParameters,
           }) &&
           isAssignable({
             source: target.argument,
             target: source.argument,
+            rigidTypeParameters,
           })) ||
         // When the stuck application's signature is concrete, it can be
         // compared by what it would produce if it were reduced now. This
@@ -91,12 +111,17 @@ export const isAssignable = ({
         option.match(resolveApplication(source), {
           none: _ => false,
           some: resolvedSource =>
-            isAssignable({ source: resolvedSource, target }),
+            isAssignable({
+              source: resolvedSource,
+              target,
+              rigidTypeParameters,
+            }),
         }) ||
         option.match(upperBoundOfStuckType(source), {
           none: _ => false,
           // TODO: This case can also accept too much.
-          some: upperBound => isAssignable({ source: upperBound, target }),
+          some: upperBound =>
+            isAssignable({ source: upperBound, target, rigidTypeParameters }),
         }),
       function: source =>
         matchTypeFormat(target, {
@@ -113,6 +138,7 @@ export const isAssignable = ({
               typeArgumentsForSourceFunction(
                 source.signature.parameter,
                 target.signature.parameter,
+                rigidTypeParameters,
               ),
               {
                 none: _ => false,
@@ -123,6 +149,7 @@ export const isAssignable = ({
                       source.signature.parameter,
                       typeArguments,
                     ),
+                    rigidTypeParameters,
                   }) &&
                   isAssignable({
                     source: supplyTypeArguments(
@@ -130,6 +157,7 @@ export const isAssignable = ({
                       typeArguments,
                     ),
                     target: target.signature.return,
+                    rigidTypeParameters,
                   }),
               },
             ),
@@ -139,27 +167,51 @@ export const isAssignable = ({
           object: _target => false, // functions are never assignable to objects
           opaque: target => target.isAssignableFrom(source),
           parameter: _target => false, // a function type is never directly assignable to a type parameter
-          union: target => isNonUnionAssignableToUnion({ source, target }),
+          union: target =>
+            isNonUnionAssignableToUnion({
+              source,
+              target,
+              rigidTypeParameters,
+            }),
         }),
       indexedAccess: source =>
         (target.kind === 'indexedAccess' &&
-          isAssignable({ source: source.object, target: target.object }) &&
-          isAssignable({ source: source.key, target: target.key }) &&
-          isAssignable({ source: target.key, target: source.key })) ||
+          isAssignable({
+            source: source.object,
+            target: target.object,
+            rigidTypeParameters,
+          }) &&
+          isAssignable({
+            source: source.key,
+            target: target.key,
+            rigidTypeParameters,
+          }) &&
+          isAssignable({
+            source: target.key,
+            target: source.key,
+            rigidTypeParameters,
+          })) ||
         option.match(upperBoundOfStuckType(source), {
           none: _ => false,
-          some: upperBound => isAssignable({ source: upperBound, target }),
+          some: upperBound =>
+            isAssignable({ source: upperBound, target, rigidTypeParameters }),
         }),
       intrinsicApplication: source =>
         (target.kind === 'union' &&
-          isNonUnionAssignableToUnion({ source, target })) ||
+          isNonUnionAssignableToUnion({
+            source,
+            target,
+            rigidTypeParameters,
+          })) ||
         isAssignable({
           source: source.computeUpperBound(source.parameterTypes),
           target,
+          rigidTypeParameters,
         }) ||
         option.match(upperBoundOfStuckType(source), {
           none: _ => false,
-          some: upperBound => isAssignable({ source: upperBound, target }),
+          some: upperBound =>
+            isAssignable({ source: upperBound, target, rigidTypeParameters }),
         }),
       object: source =>
         matchTypeFormat(target, {
@@ -176,7 +228,11 @@ export const isAssignable = ({
               const sourceChild = source.children[key]
               return (
                 sourceChild !== undefined &&
-                isAssignable({ source: sourceChild, target: targetChild })
+                isAssignable({
+                  source: sourceChild,
+                  target: targetChild,
+                  rigidTypeParameters,
+                })
               )
             })
             // Each source property beyond the target's children must fit
@@ -188,7 +244,11 @@ export const isAssignable = ({
               return (
                 target.children[key] !== undefined ||
                 isCanonicalTopType(targetBound) ||
-                isAssignable({ source: sourceChild, target: targetBound })
+                isAssignable({
+                  source: sourceChild,
+                  target: targetBound,
+                  rigidTypeParameters,
+                })
               )
             })
             // Whatever the source's clauses admit must fit within the
@@ -216,20 +276,24 @@ export const isAssignable = ({
                     isAssignable({
                       source: sourceClause.keys,
                       target: laterDomains,
+                      rigidTypeParameters,
                     }) ||
                     isAssignable({
                       source: targetClause.keys,
                       target: laterDomains,
+                      rigidTypeParameters,
                     }) ||
                     isAssignable({
                       source: targetClause.keys,
                       target: keysListedBySource,
+                      rigidTypeParameters,
                     })
                   return (
                     pairIsUnreachable ||
                     isAssignable({
                       source: sourceClause.values,
                       target: targetClause.values,
+                      rigidTypeParameters,
                     })
                   )
                 }),
@@ -242,7 +306,12 @@ export const isAssignable = ({
           },
           opaque: target => target.isAssignableFrom(source),
           parameter: _target => false, // an object type is never directly assignable to a type parameter
-          union: target => isNonUnionAssignableToUnion({ source, target }),
+          union: target =>
+            isNonUnionAssignableToUnion({
+              source,
+              target,
+              rigidTypeParameters,
+            }),
         }),
       opaque: source => source.isAssignableTo(target),
       parameter: source =>
@@ -252,23 +321,25 @@ export const isAssignable = ({
         // the constraint must be assignable to the target.
         (target.kind === 'parameter' && source.identity === target.identity) ||
         (target.kind === 'union' &&
-          isNonUnionAssignableToUnion({ source, target })) ||
+          isNonUnionAssignableToUnion({
+            source,
+            target,
+            rigidTypeParameters,
+          })) ||
         isAssignable({
           source: source.constraint.assignableTo,
           target,
+          rigidTypeParameters,
         }),
       union: source =>
         matchTypeFormat(target, {
-          function: target => isUnionAssignableToNonUnion({ source, target }),
-          application: target =>
-            isUnionAssignableToNonUnion({ source, target }),
-          indexedAccess: target =>
-            isUnionAssignableToNonUnion({ source, target }),
-          intrinsicApplication: target =>
-            isUnionAssignableToNonUnion({ source, target }),
-          object: target => isUnionAssignableToNonUnion({ source, target }),
-          opaque: target => isUnionAssignableToNonUnion({ source, target }),
-          parameter: target => isUnionAssignableToNonUnion({ source, target }),
+          function: isAssignableFromUnion(source),
+          application: isAssignableFromUnion(source),
+          indexedAccess: isAssignableFromUnion(source),
+          intrinsicApplication: isAssignableFromUnion(source),
+          object: isAssignableFromUnion(source),
+          opaque: isAssignableFromUnion(source),
+          parameter: isAssignableFromUnion(source),
           union: target => {
             // Return true if every member of the source is assignable to some
             // member of the target.
@@ -286,6 +357,7 @@ export const isAssignable = ({
                           typeof sourceMember !== 'string' ? sourceMember : (
                             makeUnionType([sourceMember])
                           ),
+                        rigidTypeParameters,
                       })
                     ) {
                       return true
@@ -299,7 +371,11 @@ export const isAssignable = ({
                 return (
                   typeof sourceMember !== 'string' &&
                   isStuck(sourceMember) &&
-                  isAssignable({ source: sourceMember, target })
+                  isAssignable({
+                    source: sourceMember,
+                    target,
+                    rigidTypeParameters,
+                  })
                 )
               })()
 
@@ -315,16 +391,24 @@ export const isAssignable = ({
 }
 
 /**
- * Type arguments for the type parameters in `sourceFunctionParameterType`.
+ * Type arguments for the flexible type parameters in
+ * `sourceFunctionParameterType`.
  */
 const typeArgumentsForSourceFunction = (
   sourceFunctionParameterType: Type,
   targetFunctionParameterType: Type,
+  rigidTypeParameters: ReadonlySet<symbol>,
 ): Option<ReadonlyMap<TypeParameter, Type>> => {
-  const boundTypeArguments = getTypesForTypeParameters({
-    parameterType: sourceFunctionParameterType,
-    argumentType: targetFunctionParameterType,
-  })
+  const isFlexible = (typeParameter: TypeParameter) =>
+    !rigidTypeParameters.has(typeParameter.identity)
+  const boundTypeArguments = new Map(
+    getTypesForTypeParameters({
+      parameterType: sourceFunctionParameterType,
+      argumentType: targetFunctionParameterType,
+    })
+      .entries()
+      .filter(([typeParameter]) => isFlexible(typeParameter)),
+  )
   const boundIdentities = new Set(
     boundTypeArguments.keys().map(typeParameter => typeParameter.identity),
   )
@@ -332,7 +416,11 @@ const typeArgumentsForSourceFunction = (
     ...containedTypeParameters(sourceFunctionParameterType)
       .values()
       .flatMap(({ typeParameters }) => typeParameters.members)
-      .filter(typeParameter => !boundIdentities.has(typeParameter.identity))
+      .filter(
+        typeParameter =>
+          isFlexible(typeParameter) &&
+          !boundIdentities.has(typeParameter.identity),
+      )
       .map((typeParameter): readonly [TypeParameter, Type] => [
         typeParameter,
         typeParameter.constraint.assignableTo,
@@ -347,6 +435,7 @@ const typeArgumentsForSourceFunction = (
             typeParameter.constraint.assignableTo,
             typeArguments,
           ),
+          rigidTypeParameters,
         }),
       )
     ) ?
@@ -359,6 +448,7 @@ const typeArgumentsForSourceFunction = (
 const isSameIntrinsicApplication = (
   source: Type,
   target: IntrinsicApplicationType,
+  rigidTypeParameters: ReadonlySet<symbol>,
 ): boolean =>
   source.kind === 'intrinsicApplication' &&
   source.reduce === target.reduce &&
@@ -370,10 +460,12 @@ const isSameIntrinsicApplication = (
       isAssignable({
         source: sourceParameterType,
         target: targetParameterType,
+        rigidTypeParameters,
       }) &&
       isAssignable({
         source: targetParameterType,
         target: sourceParameterType,
+        rigidTypeParameters,
       })
     )
   })
@@ -387,9 +479,11 @@ const isStuck = (type: Exclude<Type, UnionType>): boolean =>
 const isNonUnionAssignableToUnion = ({
   source,
   target,
+  rigidTypeParameters,
 }: {
   readonly source: Exclude<Type, UnionType>
   readonly target: UnionType
+  readonly rigidTypeParameters: ReadonlySet<symbol>
 }): boolean => {
   if (source.kind === 'opaque') {
     return source.isAssignableTo(target)
@@ -405,11 +499,18 @@ const isNonUnionAssignableToUnion = ({
     const preparedTarget = simplifyUnionType(target)
 
     for (const type of preparedTarget.members) {
-      if (typeof type !== 'string' && isAssignable({ target: type, source })) {
+      if (
+        typeof type !== 'string' &&
+        isAssignable({ target: type, source, rigidTypeParameters })
+      ) {
         return true
       }
     }
-    return decomposedObjectIsAssignableToUnion({ source, target })
+    return decomposedObjectIsAssignableToUnion({
+      source,
+      target,
+      rigidTypeParameters,
+    })
   }
 }
 
@@ -425,9 +526,11 @@ const isNonUnionAssignableToUnion = ({
 const decomposedObjectIsAssignableToUnion = ({
   source,
   target,
+  rigidTypeParameters,
 }: {
   readonly source: Exclude<Type, UnionType>
   readonly target: UnionType
+  readonly rigidTypeParameters: ReadonlySet<symbol>
 }): boolean => {
   if (source.kind !== 'object') {
     return false
@@ -444,6 +547,7 @@ const decomposedObjectIsAssignableToUnion = ({
               source.excess,
             ),
             target,
+            rigidTypeParameters,
           }),
         )
       )
@@ -499,9 +603,11 @@ const someMemberOfUnionRequiresKey = (key: Atom, union: UnionType): boolean =>
 const isUnionAssignableToNonUnion = ({
   source,
   target,
+  rigidTypeParameters,
 }: {
   readonly source: UnionType
   readonly target: Exclude<Type, UnionType>
+  readonly rigidTypeParameters: ReadonlySet<symbol>
 }): boolean => {
   if (target.kind === 'opaque') {
     return target.isAssignableFrom(source)
@@ -516,6 +622,7 @@ const isUnionAssignableToNonUnion = ({
         !isAssignable({
           target,
           source: sourceMember,
+          rigidTypeParameters,
         })
       ) {
         return false
@@ -558,7 +665,11 @@ export const excessBoundForKey = (
   excess: ObjectType['excess'],
 ): Type =>
   excess.findLast(clause =>
-    isAssignable({ source: makeUnionType([key]), target: clause.keys }),
+    isAssignable({
+      source: makeUnionType([key]),
+      target: clause.keys,
+      rigidTypeParameters: noRigidTypeParameters,
+    }),
   )?.values ?? something
 
 /**
@@ -571,6 +682,7 @@ export const excessClausesAreTotal = (
   isAssignable({
     source: atom,
     target: unionOfTypes(excess.map(clause => clause.keys)),
+    rigidTypeParameters: noRigidTypeParameters,
   })
 
 /**
@@ -584,9 +696,15 @@ export const effectiveExcessClauses = (
     [{ keys: atom, values: something }, ...excess]
   )
 
-export const typesAreEquivalent = (first: Type, second: Type): boolean =>
-  isAssignable({ source: first, target: second }) &&
-  isAssignable({ source: second, target: first })
+export const typesAreEquivalent = (first: Type, second: Type): boolean => {
+  const rigidTypeParameters = typeParameterIdentitiesWithinType(first).union(
+    typeParameterIdentitiesWithinType(second),
+  )
+  return (
+    isAssignable({ source: first, target: second, rigidTypeParameters }) &&
+    isAssignable({ source: second, target: first, rigidTypeParameters })
+  )
+}
 
 /**
  * Removes redundancies and otherwise attempts to reduce the number of members
@@ -701,29 +819,49 @@ export const isPendingType = (type: Atom | Type): boolean =>
   type.symbol === pendingTypeSymbol
 
 const excludeRedundantUnionTypeMembers = (type: UnionType) => {
-  const membersAsArray = [...type.members]
+  // Type parameters are treated as rigid so that members which are only
+  // redundant for some instantiations are kept.
+  const membersWithTypeParameters = [...type.members].map(
+    member =>
+      [
+        member,
+        typeof member === 'string' ?
+          noRigidTypeParameters
+        : typeParameterIdentitiesWithinType(member),
+      ] as const,
+  )
   return makeUnionType(
-    membersAsArray.filter(
-      (possiblyRedundantMember, index) =>
-        // If `possiblyRedundantMember` is assignable to any other member,
-        // filter it out.
-        !membersAsArray.some(
-          (otherMember, otherIndex) =>
-            index !== otherIndex &&
-            // Don't allow `pending` to eat other members.
-            !isPendingType(possiblyRedundantMember) &&
-            !isPendingType(otherMember) &&
-            isAssignable({
-              source: possiblyRedundantMember,
-              target: otherMember,
-            }) &&
-            // If the members are mutually-assignable, only omit the latter one.
-            (!isAssignable({
-              source: otherMember,
-              target: possiblyRedundantMember,
-            }) ||
-              index > otherIndex),
-        ),
-    ),
+    membersWithTypeParameters
+      .filter(
+        ([possiblyRedundantMember, typeParametersOfPossiblyRedundant], index) =>
+          // If `possiblyRedundantMember` is assignable to any other member,
+          // filter it out.
+          !membersWithTypeParameters.some(
+            ([otherMember, typeParametersOfOther], otherIndex) => {
+              const rigidTypeParameters =
+                typeParametersOfPossiblyRedundant.union(typeParametersOfOther)
+              return (
+                index !== otherIndex &&
+                // Don't allow `pending` to eat other members.
+                !isPendingType(possiblyRedundantMember) &&
+                !isPendingType(otherMember) &&
+                isAssignable({
+                  source: possiblyRedundantMember,
+                  target: otherMember,
+                  rigidTypeParameters,
+                }) &&
+                // If the members are mutually-assignable, only omit the
+                // latter one.
+                (!isAssignable({
+                  source: otherMember,
+                  target: possiblyRedundantMember,
+                  rigidTypeParameters,
+                }) ||
+                  index > otherIndex)
+              )
+            },
+          ),
+      )
+      .map(([member]) => member),
   )
 }

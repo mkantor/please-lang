@@ -48,6 +48,7 @@ const checkArgumentType = (
     isAssignable({
       source: argumentType,
       target: supplyTypeArguments(parameterType, typeArgumentsToTry),
+      rigidTypeParameters,
     })
 
   // Inferred type arguments can mention the argument's own type parameters (in

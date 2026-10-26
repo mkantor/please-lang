@@ -10,6 +10,7 @@ import {
   isExpression,
   isObjectNode,
   makeIfExpression,
+  noRigidTypeParameters,
   objectNodeFromOrderedEntries,
   orderedEntriesOfObjectNode,
   readIfExpression,
@@ -74,6 +75,7 @@ export const ifKeywordHandler = (
                   isAssignable({
                     source: conditionType,
                     target: types.boolean,
+                    rigidTypeParameters: noRigidTypeParameters,
                   })
                 ) ?
                   either.makeRight(elaboratedCondition)

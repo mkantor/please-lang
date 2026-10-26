@@ -12,6 +12,7 @@ import {
   isFunctionNode,
   lookup,
   makeRuntimeExpression,
+  noRigidTypeParameters,
   programWithValueAtKeyPath,
   readApplyExpression,
   readCheckExpression,
@@ -835,7 +836,13 @@ const inferTypeImplementation = (
               message:
                 '`@object` excess clause keys must not reference type parameters',
             })
-          : !isAssignable({ source: keysType, target: types.atom }) ?
+          : (
+            !isAssignable({
+              source: keysType,
+              target: types.atom,
+              rigidTypeParameters: noRigidTypeParameters,
+            })
+          ) ?
             either.makeLeft({
               kind: 'typeMismatch',
               message: `\`@object\` excess clause keys must be an atom subtype, but \`${stringifyResolvedTypeForEndUser(
@@ -1107,9 +1114,21 @@ const inferTypeOfIfExpression = (
       contextWithinExpression(context, ['1', 'condition']),
     ),
     conditionType => {
-      if (isAssignable({ source: conditionType, target: 'true' })) {
+      if (
+        isAssignable({
+          source: conditionType,
+          target: 'true',
+          rigidTypeParameters: noRigidTypeParameters,
+        })
+      ) {
         return inferThen()
-      } else if (isAssignable({ source: conditionType, target: 'false' })) {
+      } else if (
+        isAssignable({
+          source: conditionType,
+          target: 'false',
+          rigidTypeParameters: noRigidTypeParameters,
+        })
+      ) {
         return inferElse()
       } else if (containedTypeParameters(conditionType).size > 0) {
         // The condition depends on a type parameter, so keep the choice

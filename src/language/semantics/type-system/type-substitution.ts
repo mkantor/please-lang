@@ -6,7 +6,11 @@ import type { NonEmptyKeyPath } from '../key-path.js'
 import { objectNodeFromOrderedEntries } from '../object-node.js'
 import type { SemanticGraph } from '../semantic-graph.js'
 import { nothing } from './prelude-types.js'
-import { effectiveExcessClauses, isAssignable } from './subtyping.js'
+import {
+  effectiveExcessClauses,
+  isAssignable,
+  noRigidTypeParameters,
+} from './subtyping.js'
 import {
   makeApplicationType,
   type ApplicationType,
@@ -214,14 +218,22 @@ export const applyKeyPathToType = (
 export const replaceAllTypeParametersWithTheirConstraints = (
   type: Type,
 ): Type =>
+  replaceFlexibleTypeParametersWithTheirConstraints(type, noRigidTypeParameters)
+
+export const replaceFlexibleTypeParametersWithTheirConstraints = (
+  type: Type,
+  rigidTypeParameters: ReadonlySet<symbol>,
+): Type =>
   type.kind === 'intrinsicApplication' ?
-    replaceAllTypeParametersWithTheirConstraints(
+    replaceFlexibleTypeParametersWithTheirConstraints(
       type.computeUpperBound(type.parameterTypes),
+      rigidTypeParameters,
     )
     // TODO: Specialize the below to only traverse `type` once.
   : containedTypeParameters(type)
       .values()
       .flatMap(({ typeParameters }) => typeParameters.members)
+      .filter(typeParameter => !rigidTypeParameters.has(typeParameter.identity))
       .reduce<Type>(
         (partiallyAppliedType, typeParameter) =>
           supplyTypeArgument(
@@ -485,6 +497,7 @@ export const getTypesForTypeParameters = ({
             target: replaceAllTypeParametersWithTheirConstraints(
               parameterType.constraint.assignableTo,
             ),
+            rigidTypeParameters: noRigidTypeParameters,
           })
         ) ?
           new Map([[parameterType, argumentType]])
@@ -525,6 +538,7 @@ export const getTypesForTypeParameters = ({
                       replaceAllTypeParametersWithTheirConstraints(
                         parameterMember,
                       ),
+                    rigidTypeParameters: noRigidTypeParameters,
                   }),
                 )
                 .flatMap(candidate => [
@@ -564,7 +578,11 @@ export const getTypesForFlexibleTypeParameters = ({
     getTypesForTypeParameters({ parameterType, argumentType })
       .entries()
       .filter(
-        ([typeParameter]) => !rigidTypeParameters.has(typeParameter.identity),
+        ([typeParameter, typeArgument]) =>
+          !rigidTypeParameters.has(typeParameter.identity) &&
+          // `getTypesForTypeParameters` checks constraints as if no type
+          // parameters were rigid.
+          satisfiesConstraint(typeParameter, typeArgument, rigidTypeParameters),
       ),
   )
 
@@ -621,16 +639,18 @@ const instantiationsOfArgumentsOwnTypeParameters = (
 
   const instantiationsFromParameters =
     instantiationsOfOwnTypeParametersByIdentity(
-      getTypesForTypeParameters({
+      getTypesForFlexibleTypeParameters({
         parameterType: argumentType.signature.parameter,
         argumentType: parameterType.signature.parameter,
+        rigidTypeParameters,
       }),
     )
 
   const instantiationsFromReturns = instantiationsOfOwnTypeParametersByIdentity(
-    getTypesForTypeParameters({
+    getTypesForFlexibleTypeParameters({
       parameterType: argumentType.signature.return,
       argumentType: parameterType.signature.return,
+      rigidTypeParameters,
     }),
   )
 
@@ -652,6 +672,20 @@ const instantiationsOfArgumentsOwnTypeParameters = (
     }),
   )
 }
+
+const satisfiesConstraint = (
+  typeParameter: TypeParameter,
+  typeArgument: Type,
+  rigidTypeParameters: ReadonlySet<symbol>,
+): boolean =>
+  isAssignable({
+    source: typeArgument,
+    target: replaceFlexibleTypeParametersWithTheirConstraints(
+      typeParameter.constraint.assignableTo,
+      rigidTypeParameters,
+    ),
+    rigidTypeParameters,
+  })
 
 /**
  * If `type` can be applied as a function, returns its signatures. Multiple

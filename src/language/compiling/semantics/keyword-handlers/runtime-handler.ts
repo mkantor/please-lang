@@ -6,7 +6,8 @@ import {
   isFunctionNode,
   makeRuntimeExpression,
   readRuntimeExpression,
-  replaceAllTypeParametersWithTheirConstraints,
+  replaceFlexibleTypeParametersWithTheirConstraints,
+  rigidTypeParameterIdentities,
   types,
   type Expression,
   type ExpressionContext,
@@ -25,20 +26,26 @@ export const runtimeKeywordHandler = (
       }): Either<ElaborationError, SemanticGraph> => {
         if (isFunctionNode(runtimeFunction)) {
           const runtimeFunctionSignature = runtimeFunction.signature
-          return (
-              !isAssignable({
-                source: types.runtimeContext,
-                target: replaceAllTypeParametersWithTheirConstraints(
-                  runtimeFunctionSignature.parameter,
-                ),
-              })
-            ) ?
-              either.makeLeft({
-                kind: 'typeMismatch',
-                message:
-                  '@runtime function must accept a runtime context argument',
-              })
-            : either.makeRight(makeRuntimeExpression(runtimeFunction))
+          return either.flatMap(
+            rigidTypeParameterIdentities(context),
+            rigidTypeParameters =>
+              (
+                !isAssignable({
+                  source: types.runtimeContext,
+                  target: replaceFlexibleTypeParametersWithTheirConstraints(
+                    runtimeFunctionSignature.parameter,
+                    rigidTypeParameters,
+                  ),
+                  rigidTypeParameters,
+                })
+              ) ?
+                either.makeLeft({
+                  kind: 'typeMismatch',
+                  message:
+                    '@runtime function must accept a runtime context argument',
+                })
+              : either.makeRight(makeRuntimeExpression(runtimeFunction)),
+          )
         } else {
           return either.makeLeft({
             kind: 'invalidExpression',

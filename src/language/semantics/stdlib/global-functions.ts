@@ -14,6 +14,7 @@ import {
   makeTypeParameter,
   makeUnionType,
   matchTypeFormat,
+  noRigidTypeParameters,
   types,
   unionOfTypes,
   type Type,
@@ -46,6 +47,7 @@ import {
   contextForCallFromWithinStdlib,
   contextForTailCallFromWithinStdlib,
   preludeFunction,
+  rigidTypeParametersWhereApplied,
 } from './stdlib-utilities.js'
 
 const identityValue = parameterTypeParameter('value')
@@ -184,14 +186,21 @@ export const globalFunctions = {
     ],
     assumeType,
     type =>
-      either.makeRight(value =>
+      either.makeRight((value, contextOfApplication) =>
         either.flatMap(
           typeFromSemanticGraph(value, { objectsAreExact: true }),
           valueAsType =>
             either.flatMap(
               typeFromSemanticGraph(type, { objectsAreExact: false }),
               typeAsType =>
-                isAssignable({ source: valueAsType, target: typeAsType }) ?
+                (
+                  isAssignable({
+                    source: valueAsType,
+                    target: typeAsType,
+                    rigidTypeParameters:
+                      rigidTypeParametersWhereApplied(contextOfApplication),
+                  })
+                ) ?
                   either.makeRight(value)
                 : either.makeLeft({
                     kind: 'typeMismatch',
@@ -313,7 +322,13 @@ const matcheeTypeForCases = (
         )
         // A variant with no `value` passes the unit value, so `value` is only
         // required when unit wouldn't satisfy the case.
-        return isAssignable({ source: types._, target: acceptedPayloadType }) ?
+        return (
+            isAssignable({
+              source: types._,
+              target: acceptedPayloadType,
+              rigidTypeParameters: noRigidTypeParameters,
+            })
+          ) ?
             makeObjectType({ tag: makeUnionType([tag]) }, [
               { keys: makeUnionType(['value']), values: acceptedPayloadType },
             ])
