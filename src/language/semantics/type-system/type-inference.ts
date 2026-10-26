@@ -637,15 +637,17 @@ const inferTypeImplementation = (
             )
             // A generic argument's own type parameters are instantiated before
             // type arguments are inferred from it, so they don't escape.
+            const instantiated = (argumentTypeToInstantiate: Type) =>
+              argumentWithOwnTypeParametersInstantiated({
+                argumentType: argumentTypeToInstantiate,
+                parameterType: combinedParameterType,
+                rigidTypeParameters: () =>
+                  typeParametersWithinEnclosingParameterTypes,
+              })
             const typeArgumentsInferredFrom = (argumentTypeToInferFrom: Type) =>
               getTypesForTypeParameters({
                 parameterType: combinedParameterType,
-                argumentType: argumentWithOwnTypeParametersInstantiated({
-                  argumentType: argumentTypeToInferFrom,
-                  parameterType: combinedParameterType,
-                  rigidTypeParameters: () =>
-                    typeParametersWithinEnclosingParameterTypes,
-                }),
+                argumentType: instantiated(argumentTypeToInferFrom),
               })
             const typeArguments = typeArgumentsInferredFrom(argumentType)
             const boundTypeParameters = new Set(
@@ -720,7 +722,9 @@ const inferTypeImplementation = (
                   applicationIsStuck ?
                     makeApplicationType(
                       appliedFunctionType,
-                      argumentType,
+                      // Instantiate this now, while it's known which type
+                      // parameters are rigid.
+                      instantiated(argumentType),
                       parametersStuckOn,
                     )
                   : eagerReturnType,

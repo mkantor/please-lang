@@ -2181,6 +2181,15 @@ testCases(
   ],
 
   [
+    `{
+      takes: (n: :Integer) => (h: :Integer ~> ?r) => :h(:n)
+      k: (a: :Integer) => { r: :takes(:a)(:identity), s: :r + 1 }.s
+      t: :k(2)
+    }.t`,
+    success('3'),
+  ],
+
+  [
     '(a: :Integer) => (g: :a ~> :Integer) => :apply(1)(:g)',
     result => {
       assert(either.isLeft(result))

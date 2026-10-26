@@ -673,7 +673,9 @@ export const argumentWithOwnTypeParametersInstantiated = ({
       instantiationsOfArgumentsOwnTypeParameters(
         argumentType,
         parameterType,
-        rigidTypeParameters(),
+        rigidTypeParameters().union(
+          typeParametersChosenByAppliedFunction(parameterType),
+        ),
       ),
     )
   : argumentType
