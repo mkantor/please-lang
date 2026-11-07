@@ -1,7 +1,11 @@
 import either from '@matt.kantor/either'
 import option from '@matt.kantor/option'
 import assert from 'node:assert'
-import { testCases } from '../../../../test-utilities.test.js'
+import {
+  compileAndRun,
+  compileToInlinePlz,
+  testCases,
+} from '../../../../test-utilities.test.js'
 import {
   defaultConfiguration,
   type Configuration,
@@ -247,5 +251,148 @@ testCases(
         /evaluation did not terminate: exceeded 3 /,
       )
     },
+  ],
+])
+
+compileToInlinePlz('results of calls, statically', [
+  [
+    '{ twice: (f: :Integer ~> :Integer) => (x: :Integer) => :f(:f(:x)), inc: (n: :Integer) => :n + 1, add2: :twice(:inc) }',
+    either.makeRight(
+      '{ twice: (f: :Integer ~> :Integer) => (x: :Integer) => :f(:f(:x)), inc: (n: :Integer) => :n integer.add 1, add2: :twice(:inc) }',
+    ),
+  ],
+  [
+    '{ compose: (f: :Integer ~> :Integer) => (g: :Integer ~> :Integer) => (x: :Integer) => :f(:g(:x)), f: (n: :Integer) => :n + 1, g: (n: :Integer) => :n * 2, h: :compose(:g)(:f) }',
+    either.makeRight(
+      '{ compose: (f: :Integer ~> :Integer) => (g: :Integer ~> :Integer) => (x: :Integer) => :f(:g(:x)), f: (n: :Integer) => :n integer.add 1, g: (n: :Integer) => :n integer.multiply 2, h: :f compose :g }',
+    ),
+  ],
+  [
+    '{ pair: (a: :Integer ~> :Integer) => { apply: (x: :Integer) => :a(:x) }, inc: (n: :Integer) => :n + 1, p: :pair(:inc) }',
+    either.makeRight(
+      '{ pair: (a: :Integer ~> :Integer) => { apply: (x: :Integer) => :a(:x) }, inc: (n: :Integer) => :n integer.add 1, p: { apply: :pair(:inc).apply } }',
+    ),
+  ],
+  [
+    '{ make: (first: ?a) => (second: :a) => :second, f: :make(1) }',
+    either.makeRight(
+      '{ make: (first: ?a) => (second: :a) => :second, f: :make(1) }',
+    ),
+  ],
+  [
+    '{ countdown: (n: :Integer) => (u: :Integer) => @if { :n > 0, then: :countdown(:n - 1)(:u), else: done }, r: :countdown(2) }',
+    either.makeRight(
+      '{ countdown: (n: :Integer) => (u: :Integer) => @if { condition: :n integer.is_greater_than 0, then: :u countdown (:n integer.subtract 1), else: done }, r: (u: :Integer) => :u countdown 1 }',
+    ),
+  ],
+  [
+    '{ mk: (f: :Atom ~> :Atom) => { r: @runtime { context => :f(:context.program.start_time) } }, id: (a: :Atom) => :a, x: :mk(:id) }',
+    either.makeRight(
+      '{ mk: (f: :Atom ~> :Atom) => { r: @runtime { context => :f(:context.program.start_time) } }, id: (a: :Atom) => :a, x: :mk((a: :Atom) => :a) }',
+    ),
+  ],
+  [
+    `{
+      mk: (f: :Something ~> { k: :Something ~> :Something }) => (u: :Something) => {
+        c: { result: :f(:u), other: :later }
+        later: { h: (n: :Something) => :n, v: :h(:u) }
+        k: (a: :Something) => :f(:a)
+      }
+      fB: (n: :Something) => { k: (z: :Something) => fB_marker }
+      B: :mk(:fB)
+      A: :mk(:B)
+      main: :A(go).c.result.k(go)
+    }.main`,
+    either.makeRight('{ k: (z: :Something) => fB_marker }'),
+  ],
+])
+
+compileAndRun('results of calls', [
+  [
+    `{
+      twice: (f: :Integer ~> :Integer) => (x: :Integer) => :f(:f(:x))
+      add2: :twice((n: :Integer) => :n + 1)
+      main: @runtime { context => :add2(5) }
+    }.main`,
+    either.makeRight('7'),
+  ],
+  [
+    `{
+      compose: (f: :Something ~> :Something) => (g: :Something ~> :Something) => (x: :Something) => :f(:g(:x))
+      f: (n: :Something) => f_result
+      g: (n: :Something) => g_result
+      h: :compose(:g)(:f)
+      main: @runtime { context => :h(:context) }
+    }.main`,
+    either.makeRight('g_result'),
+  ],
+  [
+    `{
+      pair: (a: :Integer ~> :Integer) => { apply: (x: :Integer) => :a(:x) }
+      p: :pair((n: :Integer) => :n + 1)
+      main: @runtime { context => :p.apply(1) }
+    }.main`,
+    either.makeRight('2'),
+  ],
+  [
+    `{
+      make: (first: ?a) => (second: :a) => :second
+      f: :make(1)
+      main: @runtime { context => :f(1) }
+    }.main`,
+    either.makeRight('1'),
+  ],
+  [
+    `{
+      f: (x: :Atom) => {
+        capture: (n: :Atom) => :x
+        shadowed: (x: :Atom) => :capture(ignored)
+      }
+      main: :f(outer).shadowed(inner)
+    }.main`,
+    either.makeRight('outer'),
+  ],
+  [
+    `{
+      compose: (f: :Integer ~> :Integer) => (g: :Integer ~> :Integer) => (x: :Integer) => :f(:g(:x))
+      top: (n: :Integer) => @if { :n > 10, then: :n, else: :top(:n * 2) }
+      c1: :compose((n: :Integer) => :top(:n))
+      m: { top: 5, h: :c1((n: :Integer) => :n + 1) }
+      main: @runtime { context => :m.h(1) }
+    }.main`,
+    either.makeRight('16'),
+  ],
+  [
+    `{
+      mk: (f: :Atom ~> :Atom) => { r: @runtime { context => :f(:context.program.start_time) } }
+      id: (a: :Atom) => :a
+      x: :mk(:id)
+      main: @runtime { context => :x.r }
+    }.main`,
+    output => {
+      assert(either.isRight(output))
+      assert(typeof output.value === 'string')
+    },
+  ],
+  [
+    `{
+      f: (f: :Something ~> :Something) => (x: :Something) => :f(:x)
+      inc: (n: :Something) => inc_result
+      g: :f(:inc)
+      main: @runtime { context => :g(:context) }
+    }.main`,
+    either.makeRight('inc_result'),
+  ],
+  [
+    `{
+      f: (p: { k: :Integer, g: :Something ~> :Something }) => @if {
+        condition: :p.k > 0
+        then: { inner: :f({ k: :p.k - 1, g: (a: :Something) => inner }) }
+        else: (a: :Something) => :p.g(:a)
+      }
+      x: :f({ k: 1, g: (a: :Something) => outer })
+      main: @runtime { context => :x.inner(:context) }
+    }.main`,
+    either.makeRight('inner'),
   ],
 ])

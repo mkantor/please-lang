@@ -54,6 +54,7 @@ import {
   typeSymbolToSemanticGraph,
 } from '../../../semantics/semantic-graph.js'
 import { makeTypeParameter } from '../../../semantics/type-system.js'
+import { asResultOfCall } from '../moved-values.js'
 
 export const functionKeywordHandler = (
   expression: Expression,
@@ -117,6 +118,7 @@ const makeFunctionFromElaboratedExpression = (
                 apply(functionExpression, inferredType.signature, argument, {
                   functionDefinitionContext: context,
                   applySiteContext,
+                  callerContext: applySiteContext,
                 }),
             }),
           )
@@ -162,9 +164,16 @@ const apply = (
   {
     functionDefinitionContext,
     applySiteContext,
+    callerContext,
   }: {
     readonly functionDefinitionContext: ExpressionContext
+    /**
+     * Where the call was made (for one the body makes by the function's own
+     * name, the call it's within), with this call's evaluation state.
+     */
     readonly applySiteContext: ExpressionContext
+    /** Where the call was made, which is where its result is written. */
+    readonly callerContext: ExpressionContext
   },
 ): ReturnType<FunctionNode> => {
   const ownKey =
@@ -323,12 +332,16 @@ const apply = (
                                     applySiteContext,
                                     applySiteContextOfNestedApplication,
                                   ),
+                                  callerContext:
+                                    applySiteContextOfNestedApplication,
                                 }),
                             }),
                           ],
                           // In the spliced program, these bindings' values
                           // would contain this object instead.
-                          ...enclosingBindings,
+                          ...enclosingBindings.map(
+                            ({ key, value }) => [key, value] as const,
+                          ),
                           // Put the argument in scope.
                           [parameterName, argument],
                           // Put any `@hole`s from the parameter annotation in
@@ -339,8 +352,8 @@ const apply = (
                           [returnKey, asSemanticGraph(serializedBody)],
                         ]),
                     ),
-                    updatedProgram =>
-                      elaborateWithContext(serializedBody, {
+                    updatedProgram => {
+                      const bodyContext: ExpressionContext = {
                         configuration: functionDefinitionContext.configuration,
                         keywordHandlers:
                           functionDefinitionContext.keywordHandlers,
@@ -357,6 +370,27 @@ const apply = (
                         mutableInferenceCache: new Map(),
                         mutableFunctionParameterCache: new Map(),
                         mutableBindingValues: new Map(),
+                        callScopes: [
+                          ...functionDefinitionContext.callScopes,
+                          {
+                            location: functionDefinitionContext.location,
+                            bindingLocations: new Map(
+                              [
+                                [
+                                  ownKey,
+                                  functionDefinitionContext.location,
+                                ] as const,
+                                ...enclosingBindings.map(
+                                  ({ key, location }) =>
+                                    [key, location] as const,
+                                ),
+                              ].filter(
+                                // The parameter can shadow the function's name.
+                                ([key]) => key !== parameterName,
+                              ),
+                            ),
+                          },
+                        ],
                         // The body is demanded by this application, so the
                         // speculative flag is deliberately not carried over and
                         // `applicationChain` records the application.
@@ -368,7 +402,12 @@ const apply = (
                             speculative: applicationIsSpeculative,
                           },
                         ],
-                      }),
+                      }
+                      return either.map(
+                        elaborateWithContext(serializedBody, bodyContext),
+                        value => ({ value, bodyContext }),
+                      )
+                    },
                   )
 
                   // A result referring to an unfinished enclosing binding may
@@ -376,7 +415,7 @@ const apply = (
                   // for the binding.
                   return either.flatMap(
                     either.mapLeft(result, asPanic),
-                    resultValue =>
+                    ({ value: resultValue, bodyContext }) =>
                       either.flatMap(
                         enclosingBindingsReferredToWithin(resultValue, {
                           ownKey,
@@ -384,14 +423,17 @@ const apply = (
                         }),
                         bindingsReferredToByResult => {
                           const unfinishedBindingReferredTo =
-                            bindingsReferredToByResult.find(([_key, value]) =>
+                            bindingsReferredToByResult.find(({ value }) =>
                               containsAnyUnelaboratedNodes(value),
                             )
                           return unfinishedBindingReferredTo === undefined ?
-                              either.makeRight(resultValue)
+                              asResultOfCall(resultValue, {
+                                callContext: bodyContext,
+                                callerContext,
+                              })
                             : either.makeLeft({
                                 kind: 'dependencyUnavailable',
-                                message: `application of \`${ownKey}\` was deferred because its result refers to \`${unfinishedBindingReferredTo[0]}\`, which encloses it and is not fully elaborated`,
+                                message: `application of \`${ownKey}\` was deferred because its result refers to \`${unfinishedBindingReferredTo.key}\`, which encloses it and is not fully elaborated`,
                               })
                         },
                       ),
@@ -482,10 +524,7 @@ const enclosingBindingsReferredToWithin = (
     readonly ownKey: Atom
     readonly functionDefinitionContext: ExpressionContext
   },
-): Either<
-  DependencyUnavailable,
-  readonly (readonly [key: Atom, value: SemanticGraph])[]
-> => {
+): Either<DependencyUnavailable, readonly EnclosingBinding[]> => {
   const definitionLocation = functionDefinitionContext.location
 
   const ancestors = definitionLocation.slice(0, -1).map((key, index) => ({
@@ -534,7 +573,7 @@ const enclosingBindingsReferredToWithin = (
               kind: 'dependencyUnavailable',
               message: `application of \`${ownKey}\` was deferred because \`${key}\`, which encloses it, has no value yet`,
             })
-          : either.makeRight([key, value] as const)
+          : either.makeRight({ key, value, location })
       }),
   )
 }
@@ -582,6 +621,12 @@ const refersToBindingAt = (
         },
       ),
   })
+
+type EnclosingBinding = {
+  readonly key: Atom
+  readonly value: SemanticGraph
+  readonly location: KeyPath
+}
 
 const asPanic = (error: { readonly message: string }): Panic => ({
   kind: 'panic',

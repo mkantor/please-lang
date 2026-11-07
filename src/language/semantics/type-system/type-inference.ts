@@ -1261,6 +1261,7 @@ const getFunctionParameterType = (
                   mutableFunctionParameterCache:
                     contextOfFunction.mutableFunctionParameterCache,
                   mutableBindingValues: contextOfFunction.mutableBindingValues,
+                  callScopes: contextOfFunction.callScopes,
                   isExternalToProgram: contextOfFunction.isExternalToProgram,
                   applicationChain: contextOfFunction.applicationChain,
                 }
@@ -1425,6 +1426,7 @@ const resolveEnclosingFunctionParameters = (
                       mutableFunctionParameterCache:
                         context.mutableFunctionParameterCache,
                       mutableBindingValues: context.mutableBindingValues,
+                      callScopes: context.callScopes,
                       applicationChain: context.applicationChain,
                     },
                     assumptions,
