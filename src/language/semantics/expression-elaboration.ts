@@ -96,6 +96,11 @@ export type ExpressionContext = {
    */
   readonly cacheKeyPrefixOverride?: KeyPath | undefined
   /**
+   * The scope objects which applications have spliced into `program`, innermost
+   * last.
+   */
+  readonly callScopes: readonly CallScope[]
+  /**
    * Marks a context originating outside the program (e.g. functions called from
    * higher-order standard library functions).
    */
@@ -126,6 +131,16 @@ export type ExpressionContext = {
    * The keyword expression currently being handled in its unelaborated form.
    */
   readonly unelaboratedExpression?: SemanticGraph | undefined
+}
+
+/**
+ * A scope object spliced into the program to apply a function, at `location`.
+ * Some of its keys stand for bindings elsewhere (e.g. the function's own name
+ * for its definition); `bindingLocations` holds their locations.
+ */
+export type CallScope = {
+  readonly location: KeyPath
+  readonly bindingLocations: ReadonlyMap<Atom, KeyPath>
 }
 
 export type ApplicationChainEntry = {
@@ -196,6 +211,7 @@ export const makeInitialElaborationContext = (
   program:
     typeof program === 'string' ? program : objectNodeFromMolecule(program),
   sourceSpans: spans,
+  callScopes: [],
   applicationChain: [],
 })
 

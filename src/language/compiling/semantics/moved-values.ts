@@ -18,8 +18,9 @@
  * that is written as the initial expression (`:a`) instead.
  */
 
-import either from '@matt.kantor/either'
-import option from '@matt.kantor/option'
+import either, { type Either } from '@matt.kantor/either'
+import option, { type Option } from '@matt.kantor/option'
+import type { DependencyUnavailable } from '../../errors.js'
 import type { Atom } from '../../parsing.js'
 import {
   applyKeyPathToSemanticGraph,
@@ -36,6 +37,7 @@ import {
   readIndexExpression,
   stringifyKeyPathForInternalUse,
   withSerialization,
+  type CallScope,
   type ExpressionContext,
   type KeyPath,
   type ObjectNode,
@@ -74,9 +76,49 @@ export const asMovedValue = (
     keysBoundWithinValue: noNames,
     reference,
     wouldResolveDifferently: name =>
-      resolution(name, originContext) !== resolution(name, context),
+      resolvesDifferently(name, originContext, context),
   })
 }
+
+/**
+ * Like `asMovedValue`, for the `result` of a call. The result moves from inside
+ * the call (`bodyContext`) to where the call was made (`applySiteContext`).
+ *
+ * If the call wasn't made by an `@apply`, the result is left as it is.
+ */
+export const asResultOfCall = (
+  result: SemanticGraph,
+  {
+    bodyContext,
+    applySiteContext,
+  }: {
+    readonly bodyContext: ExpressionContext
+    readonly applySiteContext: ExpressionContext
+  },
+): Either<DependencyUnavailable, SemanticGraph> =>
+  option.match(applyExpressionAt(applySiteContext), {
+    none: _ => either.makeRight(result),
+    some: applyExpression => {
+      const wouldResolveDifferently = (name: Atom): boolean =>
+        resolvesDifferently(name, bodyContext, applySiteContext)
+      const namesResolvingDifferently = [
+        ...namesLeftFreeByKeywordExpressionsWithin(result, noNames),
+      ].filter(wouldResolveDifferently)
+      return namesResolvingDifferently.length === 0 ?
+          either.makeRight(
+            withFunctionsWrittenAsReferences(result, {
+              path: [],
+              keysBoundWithinValue: noNames,
+              reference: applyExpression,
+              wouldResolveDifferently,
+            }),
+          )
+        : either.makeLeft({
+            kind: 'dependencyUnavailable',
+            message: `application was deferred because keyword expressions in its result refer to ${namesResolvingDifferently.map(name => `\`${name}\``).join(', ')}, which would mean something else where it was made`,
+          })
+    },
+  })
 
 export const isObjectOfIndex = (context: ExpressionContext): boolean => {
   const [operandsKey, operandKey] = context.location.slice(-2)
@@ -95,6 +137,50 @@ export const isObjectOfIndex = (context: ExpressionContext): boolean => {
     )
   )
 }
+
+/**
+ * The `@apply` expression elaborated in `context`, if that's what it is.
+ */
+const applyExpressionAt = (context: ExpressionContext): Option<ObjectNode> =>
+  (
+    context.unelaboratedExpression !== undefined &&
+    isExpression(context.unelaboratedExpression) &&
+    context.unelaboratedExpression['0'] === '@apply'
+  ) ?
+    option.makeSome(context.unelaboratedExpression)
+  : option.none
+
+/**
+ * Like `freeNamesOf(node)`, but counting only keyword expressions in `node`.
+ */
+const namesLeftFreeByKeywordExpressionsWithin = (
+  node: SemanticGraph,
+  keysBoundWithinValue: ReadonlySet<Atom>,
+): ReadonlySet<Atom> =>
+  matchSemanticGraph(node, {
+    atom: _ => noNames,
+    typeSymbol: _ => noNames,
+    function: _ => noNames,
+    object: object => {
+      if (isExpression(object)) {
+        return freeNamesOf(object).difference(keysBoundWithinValue)
+      } else {
+        const keysBoundWithinObject = keysBoundWithinValue.union(
+          new Set(Object.keys(object)),
+        )
+        return Object.values(object).reduce(
+          (names, propertyValue) =>
+            names.union(
+              namesLeftFreeByKeywordExpressionsWithin(
+                propertyValue,
+                keysBoundWithinObject,
+              ),
+            ),
+          noNames,
+        )
+      }
+    },
+  })
 
 const withFunctionsWrittenAsReferences = (
   node: SemanticGraph,
@@ -176,15 +262,73 @@ const indexedBy = (reference: ObjectNode, path: KeyPath): ObjectNode => {
       })
 }
 
-const resolution = (key: Atom, context: ExpressionContext): string =>
+/**
+ * Whether `key` resolves to a different binding in `context` than it does in
+ * `originContext`.
+ */
+const resolvesDifferently = (
+  key: Atom,
+  originContext: ExpressionContext,
+  context: ExpressionContext,
+): boolean => {
+  const fromOrigin = resolution(key, originContext)
+  const fromContext = resolution(key, context)
+  return (
+    fromOrigin.location !== fromContext.location ||
+    fromOrigin.callScope !== fromContext.callScope
+  )
+}
+
+/**
+ * Where a binding is, and which call's scope object holds it (if any).
+ * `location` alone isn't enough since every call of a function binds its
+ * parameter at the same location.
+ */
+type Resolution = {
+  readonly location: string
+  readonly callScope: CallScope | undefined
+}
+
+const resolution = (key: Atom, context: ExpressionContext): Resolution =>
   either.match(lookup({ key, context }), {
-    left: _ => 'nowhere',
+    left: _ => nowhere,
     right: foundBinding =>
       option.match(foundBinding, {
-        none: _ => 'nowhere',
-        some: ({ foundLocation }) =>
-          foundLocation === 'prelude' ? 'the prelude' : (
-            stringifyKeyPathForInternalUse(foundLocation)
-          ),
+        none: _ => nowhere,
+        some: ({ foundLocation }) => {
+          if (foundLocation === 'prelude') {
+            return { location: 'the prelude', callScope: undefined }
+          } else {
+            const location = bindingLocation(foundLocation, context.callScopes)
+            return {
+              location: stringifyKeyPathForInternalUse(location),
+              callScope: context.callScopes.findLast(scope =>
+                isWithin(location, scope),
+              ),
+            }
+          }
+        },
       }),
   })
+
+const nowhere: Resolution = { location: 'nowhere', callScope: undefined }
+
+const bindingLocation = (
+  location: KeyPath,
+  callScopes: readonly CallScope[],
+): KeyPath => {
+  const key = location[location.length - 1]
+  return key === undefined ? location : (
+      (callScopes
+        .findLast(
+          scope =>
+            scope.location.length === location.length - 1 &&
+            isWithin(location, scope),
+        )
+        ?.bindingLocations.get(key) ?? location)
+    )
+}
+
+const isWithin = (location: KeyPath, scope: CallScope): boolean =>
+  scope.location.length < location.length &&
+  scope.location.every((key, index) => key === location[index])

@@ -7,6 +7,7 @@ export {
   programWithValueAtKeyPath,
   withDynamicEvaluationState,
   type ApplicationChainEntry,
+  type CallScope,
   type ElaboratedSemanticGraph,
   type ExpressionContext,
   type ExpressionWithElaboratedOperands,

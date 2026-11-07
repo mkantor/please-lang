@@ -129,6 +129,7 @@ export const emptyContextForStdlibApplications: ExpressionContext = {
   mutableInferenceCache: new Map(),
   mutableFunctionParameterCache: new Map(),
   mutableBindingValues: new Map(),
+  callScopes: [],
   isExternalToProgram: true,
   applicationChain: [],
 }
