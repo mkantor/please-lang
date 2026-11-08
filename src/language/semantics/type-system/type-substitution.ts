@@ -224,7 +224,12 @@ export const replaceFlexibleTypeParametersWithTheirConstraints = (
   type: Type,
   rigidTypeParameters: ReadonlySet<symbol>,
 ): Type =>
-  type.kind === 'intrinsicApplication' ?
+  // Replacing `a` in `:a + 1` would leave it stuck, so use its upper bound
+  // instead (unless `a` is rigid, since the upper bound would lose it).
+  (
+    type.kind === 'intrinsicApplication' &&
+    typeParameterIdentitiesWithinType(type).isDisjointFrom(rigidTypeParameters)
+  ) ?
     replaceFlexibleTypeParametersWithTheirConstraints(
       type.computeUpperBound(type.parameterTypes, rigidTypeParameters),
       rigidTypeParameters,
