@@ -2321,7 +2321,24 @@ testCases(
   ],
 
   [
+    `(a: :Integer) =>
+      :match({ some: (x: :a + 1) => :x, none: _ => 0 })(:option.make_some(5))`,
+    result => {
+      assert(either.isLeft(result))
+      assert.deepEqual(result.value.kind, 'typeMismatch')
+    },
+  ],
+
+  [
     '(a: :Integer) => { f: (y: (?b: :a)) => :y, r: :f(1) }',
+    result => {
+      assert(either.isLeft(result))
+      assert.deepEqual(result.value.kind, 'typeMismatch')
+    },
+  ],
+
+  [
+    '(a: :Integer) => { f: (y: (?b: :a + 1)) => :y, r: :f(5) }',
     result => {
       assert(either.isLeft(result))
       assert.deepEqual(result.value.kind, 'typeMismatch')
@@ -2389,6 +2406,17 @@ testCases(
       k: (a: :Integer) =>
         :match({ some: (x: :a) => :x, none: _ => 0 })(:option.make_some(:a))
       r: :k(2)
+    }.r`,
+    success('2'),
+  ],
+
+  [
+    `{
+      k: (a: :Integer) =>
+        :match({ some: (x: :a + 1) => :x, none: _ => 0 })(
+          :option.make_some(:a + 1)
+        )
+      r: :k(1)
     }.r`,
     success('2'),
   ],
