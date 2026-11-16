@@ -1,8 +1,10 @@
+import option from '@matt.kantor/option'
 import {
   analyze,
   defaultConfiguration,
+  hoverAt,
+  type Analysis,
   type Configuration,
-  type Diagnostic,
 } from '@matt.kantor/please'
 import type { AnalysisRequest, AnalysisResponse } from './protocol.js'
 
@@ -14,19 +16,43 @@ const configuration: Configuration = {
 
 const analyzeSource = analyze(configuration)
 
-const diagnosticsOf = (source: string): readonly Diagnostic[] => {
+/**
+ * Kept so each hover doesn't re-analyze the program. Mutable because it's
+ * replaced as the source changes.
+ */
+let latestAnalysis: (Analysis & { readonly source: string }) | undefined
+
+const respond = ({
+  source,
+  hoverOffset,
+}: AnalysisRequest): AnalysisResponse => {
   try {
-    return analyzeSource(source).diagnostics
+    if (latestAnalysis?.source !== source) {
+      latestAnalysis = { source, ...analyzeSource(source) }
+    }
+    const { diagnostics, parsed } = latestAnalysis
+    return {
+      diagnostics,
+      hover:
+        hoverOffset === undefined ? undefined : (
+          option.flatMap(parsed, program => hoverAt(program, hoverOffset)).value
+        ),
+    }
   } catch (error) {
-    return [
-      {
-        severity: 'error',
-        code: 'bug',
-        message: `The compiler crashed: ${String(error)}`,
-        span: [0, source.length],
-        relatedSpans: [],
-      },
-    ]
+    // The page doesn't show crashes caused by hovering, so log them.
+    console.error(error)
+    return {
+      diagnostics: [
+        {
+          severity: 'error',
+          code: 'bug',
+          message: `The compiler crashed: ${String(error)}`,
+          span: [0, source.length],
+          relatedSpans: [],
+        },
+      ],
+      hover: undefined,
+    }
   }
 }
 
@@ -35,6 +61,5 @@ const post = (message: AnalysisResponse): void => {
 }
 
 addEventListener('message', (event: MessageEvent<AnalysisRequest>) => {
-  const { source } = event.data
-  post({ source, diagnostics: diagnosticsOf(source) })
+  post(respond(event.data))
 })

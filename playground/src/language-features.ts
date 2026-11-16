@@ -7,24 +7,17 @@ import { startLanguageWorker } from './workers.js'
 export const provideLanguageFeatures = (
   model: monaco.editor.ITextModel,
 ): void => {
-  const setMarkers = (markers: monaco.editor.IMarkerData[]): void => {
-    monaco.editor.setModelMarkers(model, model.getLanguageId(), markers)
-  }
-
-  const receive = (message: AnalysisResponse): void => {
-    awaitingDiagnostics = false
-    // Diagnostics of outdated source would be misplaced. Newer ones are coming.
-    if (message.source === model.getValue()) {
-      setMarkers(message.diagnostics.map(markerOfDiagnostic(model)))
-    }
-  }
+  // Callbacks awaiting responses from the worker, which come in the order they
+  // were requested. Mutable so it can track work in flight.
+  const pendingResponses: ((response: AnalysisResponse | undefined) => void)[] =
+    []
 
   const startWorker = (): Worker => {
     const worker = startLanguageWorker()
     worker.addEventListener(
       'message',
       (event: MessageEvent<AnalysisResponse>) => {
-        receive(event.data)
+        pendingResponses.shift()?.(event.data)
       },
     )
     return worker
@@ -34,38 +27,80 @@ export const provideLanguageFeatures = (
   // arbitrarily long, so the worker is restarted instead of queueing up behind
   // outdated work.
   let worker = startWorker()
-  let awaitingDiagnostics = false
+  let requestedSource: string | undefined
 
   const replaceWorker = (): void => {
     worker.terminate()
     worker = startWorker()
-    awaitingDiagnostics = false
+    pendingResponses.splice(0).forEach(resolve => {
+      resolve(undefined)
+    })
   }
 
   const startTimeLimit = debounce(() => {
-    if (awaitingDiagnostics) {
+    if (pendingResponses.length > 0) {
       replaceWorker()
-      setMarkers([
-        {
-          ...rangeOfSpan(model, [0, model.getValueLength()]),
-          severity: monaco.MarkerSeverity.Warning,
-          message: 'This program takes too long to check for errors.',
-        },
-      ])
     }
   }, analysisTimeLimitInMilliseconds)
 
-  const diagnose = (): void => {
-    if (awaitingDiagnostics) {
-      replaceWorker()
+  // Resolves to `undefined` if the worker is replaced before it responds.
+  const requestAnalysis = (
+    request: AnalysisRequest,
+  ): Promise<AnalysisResponse | undefined> =>
+    new Promise(resolve => {
+      if (pendingResponses.length > 0 && request.source !== requestedSource) {
+        replaceWorker()
+      }
+      if (pendingResponses.length === 0) {
+        startTimeLimit()
+      }
+      requestedSource = request.source
+      pendingResponses.push(resolve)
+      worker.postMessage(request)
+    })
+
+  const diagnose = async (): Promise<void> => {
+    const source = model.getValue()
+    const response = await requestAnalysis({ source })
+    // Diagnostics of outdated source would be misplaced. Newer ones are coming.
+    if (source === model.getValue()) {
+      monaco.editor.setModelMarkers(
+        model,
+        model.getLanguageId(),
+        response?.diagnostics.map(markerOfDiagnostic(model)) ?? [
+          {
+            ...rangeOfSpan(model, [0, source.length]),
+            severity: monaco.MarkerSeverity.Warning,
+            message: 'This program takes too long to check for errors.',
+          },
+        ],
+      )
     }
-    awaitingDiagnostics = true
-    worker.postMessage({ source: model.getValue() } satisfies AnalysisRequest)
-    startTimeLimit()
   }
 
-  model.onDidChangeContent(debounce(diagnose, analysisDelayInMilliseconds))
-  diagnose()
+  model.onDidChangeContent(
+    debounce(() => void diagnose(), analysisDelayInMilliseconds),
+  )
+  void diagnose()
+
+  monaco.languages.registerHoverProvider(model.getLanguageId(), {
+    provideHover: async (_model, position) => {
+      const source = model.getValue()
+      const response = await requestAnalysis({
+        source,
+        hoverOffset: model.getOffsetAt(position),
+      })
+      return response?.hover === undefined || source !== model.getValue() ?
+          undefined
+        : {
+            range: rangeOfSpan(model, response.hover.span),
+            // Indented text is a code block (with plz syntax highlighting).
+            contents: [
+              { value: response.hover.type.replace(/^(?!\n)/gm, '    ') },
+            ],
+          }
+    },
+  })
 }
 
 /**
