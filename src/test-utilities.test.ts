@@ -16,7 +16,7 @@ import {
   type SyntaxTree,
 } from './language/parsing.js'
 import { parse } from './language/parsing/parser.js'
-import { evaluate } from './language/runtime.js'
+import { evaluate, type RuntimeContext } from './language/runtime.js'
 import {
   inlinePlz,
   prettyPlz,
@@ -129,10 +129,21 @@ export const valueAtKeyPath = (
 export const compileWithoutSpans = (syntaxTree: SyntaxTree) =>
   compile(defaultConfiguration)(syntaxTree, emptyExpressionSpans)
 
+export const testRuntimeContext: RuntimeContext = {
+  arguments: { lookup: _ => option.none },
+  environment: {
+    lookup: key => (key === 'PATH' ? option.makeSome('/bin') : option.none),
+  },
+  log: _ => undefined,
+}
+
 export const parseAndCompileAndRun = (input: string): ProgramResult => {
   const syntaxTree = parse(input)
   const program = either.flatMap(syntaxTree, compileWithoutSpans)
-  const runtimeOutput = either.flatMap(program, evaluate(defaultConfiguration))
+  const runtimeOutput = either.flatMap(
+    program,
+    evaluate(defaultConfiguration, testRuntimeContext),
+  )
   return runtimeOutput
 }
 

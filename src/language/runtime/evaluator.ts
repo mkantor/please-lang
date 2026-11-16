@@ -3,14 +3,14 @@ import type { Configuration } from '../configuration.js'
 import type { RuntimeError } from '../errors.js'
 import type { SyntaxTree } from '../parsing.js'
 import { elaborate, serialize, type Output } from '../semantics.js'
-import { keywordHandlers } from './keywords.js'
+import { keywordHandlers, type RuntimeContext } from './keywords.js'
 
 export const evaluate =
-  (configuration: Configuration) =>
+  (configuration: Configuration, runtimeContext: RuntimeContext) =>
   (syntaxTree: SyntaxTree): Either<RuntimeError, Output> => {
     const semanticGraphResult = elaborate(configuration)(
       syntaxTree,
-      keywordHandlers,
+      keywordHandlers(runtimeContext, new Date()),
     )
     return either.flatMap(semanticGraphResult, serialize)
   }

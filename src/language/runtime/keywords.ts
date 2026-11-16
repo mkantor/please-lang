@@ -1,9 +1,8 @@
 import either from '@matt.kantor/either'
 import option, { type Option } from '@matt.kantor/option'
-import { parseArgs } from 'node:util'
 import type { RemoveIndexSignatures } from '../../utility-types.js'
-import { writeOutput } from '../cli/output.js'
 import { keywordHandlers as compilerKeywordHandlers } from '../compiling.js'
+import type { Atom, SyntaxTree } from '../parsing.js'
 import {
   elaborateOperands,
   isFunctionNode,
@@ -26,7 +25,16 @@ import {
   type OpaqueType,
   type UnionType,
 } from '../semantics/type-system.js'
-import { prettyJson } from '../unparsing.js'
+
+/**
+ * Like `RuntimeContextNode`, but as native JavaScript values (not a
+ * `SemanticGraph`) and lacking `program`.
+ */
+export type RuntimeContext = {
+  readonly arguments: { readonly lookup: (key: Atom) => Option<Atom> }
+  readonly environment: { readonly lookup: (key: Atom) => Option<Atom> }
+  readonly log: (value: SyntaxTree) => void
+}
 
 const serializeFunction =
   (runtimeFunctionParameterName: Option<string>) =>
@@ -47,83 +55,50 @@ const serializeFunction =
 
 const logValue = makeTypeParameter('value', { assignableTo: types.something })
 
-const runtimeContext = (runtimeFunctionParameterName: Option<string>) => {
+const atomLookupFunction = (
+  lookup: (key: Atom) => Option<Atom>,
+  serialize: FunctionNode['serialize'],
+) =>
+  makeNativeFunctionNode({
+    signature: {
+      parameter: types.atom,
+      return: types.option(types.atom),
+    },
+    serialize,
+    call: key =>
+      typeof key !== 'string' ?
+        either.makeLeft({
+          kind: 'panic',
+          message: 'key was not an atom',
+        })
+      : either.makeRight(
+          option.match(lookup(key), {
+            none: _ => makeObjectNode({ tag: 'none' }),
+            some: value => makeObjectNode({ tag: 'some', value }),
+          }),
+        ),
+  })
+
+const runtimeContextNode = (
+  runtimeContext: RuntimeContext,
+  startTime: Date,
+  runtimeFunctionParameterName: Option<string>,
+) => {
   const serializeRuntimeContextFunction = serializeFunction(
     runtimeFunctionParameterName,
   )
   return makeObjectNode({
     arguments: makeObjectNode({
-      lookup: makeNativeFunctionNode({
-        signature: {
-          parameter: types.atom,
-          return: types.option(types.atom),
-        },
-        serialize: serializeRuntimeContextFunction(['arguments', 'lookup']),
-        call: key => {
-          if (typeof key !== 'string') {
-            return either.makeLeft({
-              kind: 'panic',
-              message: 'key was not an atom',
-            })
-          } else {
-            const { values: argumentValues } = parseArgs({
-              args: process.argv,
-              strict: false,
-              options: {
-                [key]: { type: 'string' },
-              },
-            })
-            const argument = argumentValues[key]
-            if (typeof argument !== 'string') {
-              return either.makeRight(
-                makeObjectNode({
-                  tag: 'none',
-                }),
-              )
-            } else {
-              return either.makeRight(
-                makeObjectNode({
-                  tag: 'some',
-                  value: argument,
-                }),
-              )
-            }
-          }
-        },
-      }),
+      lookup: atomLookupFunction(
+        runtimeContext.arguments.lookup,
+        serializeRuntimeContextFunction(['arguments', 'lookup']),
+      ),
     }),
     environment: makeObjectNode({
-      lookup: makeNativeFunctionNode({
-        signature: {
-          parameter: types.atom,
-          return: types.option(types.atom),
-        },
-        serialize: serializeRuntimeContextFunction(['environment', 'lookup']),
-        call: key => {
-          if (typeof key !== 'string') {
-            return either.makeLeft({
-              kind: 'panic',
-              message: 'key was not an atom',
-            })
-          } else {
-            const environmentVariable = process.env[key]
-            if (environmentVariable === undefined) {
-              return either.makeRight(
-                makeObjectNode({
-                  tag: 'none',
-                }),
-              )
-            } else {
-              return either.makeRight(
-                makeObjectNode({
-                  tag: 'some',
-                  value: environmentVariable,
-                }),
-              )
-            }
-          }
-        },
-      }),
+      lookup: atomLookupFunction(
+        runtimeContext.environment.lookup,
+        serializeRuntimeContextFunction(['environment', 'lookup']),
+      ),
     }),
     log: makeNativeFunctionNode({
       signature: {
@@ -139,21 +114,24 @@ const runtimeContext = (runtimeFunctionParameterName: Option<string>) => {
             message: serializationResult.value.message,
           })
         } else {
-          writeOutput(process.stderr, prettyJson, serializationResult.value)
+          runtimeContext.log(serializationResult.value)
           return either.makeRight(output)
         }
       },
     }),
     program: makeObjectNode({
-      start_time: new Date().toISOString(),
+      start_time: startTime.toISOString(),
     }),
-  }) satisfies RuntimeContext
+  }) satisfies RuntimeContextNode
 }
 
-export const keywordHandlers: KeywordHandlers = {
+export const keywordHandlers = (
+  runtimeContext: RuntimeContext,
+  startTime: Date,
+): KeywordHandlers => ({
   ...compilerKeywordHandlers,
   /**
-   * Evaluates the given function, passing runtime context captured in `world`.
+   * Evaluates the given function, passing it the runtime context.
    */
   '@runtime': (expression, dispatchContext) =>
     either.flatMap(
@@ -170,7 +148,11 @@ export const keywordHandlers: KeywordHandlers = {
               })
             } else {
               const result = runtimeFunction(
-                runtimeContext(runtimeFunction.parameterName),
+                runtimeContextNode(
+                  runtimeContext,
+                  startTime,
+                  runtimeFunction.parameterName,
+                ),
                 expressionContext,
               )
               return either.mapLeft(result, error => ({
@@ -183,7 +165,7 @@ export const keywordHandlers: KeywordHandlers = {
           },
         ),
     ),
-}
+})
 
 type TypeToNode<T extends Type> =
   T extends FunctionType ? FunctionNode & { readonly signature: T['signature'] }
@@ -198,4 +180,4 @@ type TypeToNode<T extends Type> =
     string // All opaque types are atoms.
   : never // TODO: Consider supporting other type formats.
 
-type RuntimeContext = TypeToNode<typeof types.runtimeContext>
+type RuntimeContextNode = TypeToNode<typeof types.runtimeContext>
