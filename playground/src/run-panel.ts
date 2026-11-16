@@ -66,6 +66,13 @@ export const setUpRunPanel = (state: StateStore): void => {
     }
   })
 
+  // This fires when another program is opened in the same tab (by following a
+  // link, for example). The old program's output shouldn't be shown next to it.
+  addEventListener('popstate', _ => {
+    finishRunning('')
+    output.replaceChildren(status)
+  })
+
   // This listens during the capture phase so the shortcut works everywhere,
   // including in the editor (where it would otherwise insert a line).
   addEventListener(
