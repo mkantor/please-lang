@@ -61,7 +61,7 @@ export const provideLanguageFeatures = (
 
   const diagnose = async (): Promise<void> => {
     const source = model.getValue()
-    const response = await requestAnalysis({ source })
+    const response = await requestAnalysis({ kind: 'analyze', source })
     // Diagnostics of outdated source would be misplaced. Newer ones are coming.
     if (source === model.getValue()) {
       monaco.editor.setModelMarkers(
@@ -87,6 +87,7 @@ export const provideLanguageFeatures = (
     provideHover: async (_model, position) => {
       const source = model.getValue()
       const response = await requestAnalysis({
+        kind: 'analyze',
         source,
         hoverOffset: model.getOffsetAt(position),
       })

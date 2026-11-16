@@ -6,9 +6,11 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "build": "tsc --build && node ./build.js"
+    "build": "tsc --build && node ./build.js",
+    "build:tests": "rm -rf dist-test && esbuild './src/*.test.ts' --bundle --format=esm --platform=node --outdir=dist-test"
   },
   "dependencies": {
+    "@matt.kantor/either": "^1.4.0",
     "@matt.kantor/option": "^1.2.0",
     "@matt.kantor/please": "file:..",
     "monaco-editor": "^0.57.0",

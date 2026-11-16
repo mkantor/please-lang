@@ -1,12 +1,26 @@
+import either from '@matt.kantor/either'
 import option from '@matt.kantor/option'
 import {
   analyze,
+  compile,
   defaultConfiguration,
+  evaluate,
   hoverAt,
+  parseWithSpans,
+  prettyPlz,
+  unparse,
   type Analysis,
   type Configuration,
 } from '@matt.kantor/please'
-import type { AnalysisRequest, AnalysisResponse } from './protocol.js'
+import type {
+  AnalysisRequest,
+  AnalysisResponse,
+  MessageFromWorker,
+  MessageToWorker,
+  RunRequest,
+  RunUpdate,
+} from './protocol.js'
+import { runtimeContextFromRequest } from './runtime-context.js'
 
 const configuration: Configuration = {
   ...defaultConfiguration,
@@ -39,14 +53,12 @@ const respond = ({
         ),
     }
   } catch (error) {
-    // The page doesn't show crashes caused by hovering, so log them.
-    console.error(error)
     return {
       diagnostics: [
         {
           severity: 'error',
           code: 'bug',
-          message: `The compiler crashed: ${String(error)}`,
+          message: reportCrash(error),
           span: [0, source.length],
           relatedSpans: [],
         },
@@ -56,10 +68,55 @@ const respond = ({
   }
 }
 
-const post = (message: AnalysisResponse): void => {
+const reportCrash = (error: unknown): string => {
+  console.error(error)
+  return `The compiler crashed: ${String(error)}`
+}
+
+/**
+ * `postMessage` accepts `any`; this wrapper ensures we only post messages which
+ * are part of the protocol.
+ */
+const post = (message: MessageFromWorker): void => {
   postMessage(message)
 }
 
-addEventListener('message', (event: MessageEvent<AnalysisRequest>) => {
-  post(respond(event.data))
+/**
+ * Runs a program like the CLI does. Logs are posted as they happen, and the
+ * final result is returned.
+ */
+const run = (request: RunRequest): RunUpdate => {
+  const runtimeContext = runtimeContextFromRequest(request, value => {
+    post({
+      kind: 'log',
+      text: either.match(unparse(value, prettyPlz), {
+        left: error => error.message,
+        right: text => text,
+      }),
+    })
+  })
+  try {
+    const program = either.flatMap(
+      parseWithSpans(request.source),
+      ({ tree, spans }) => compile(configuration)(tree, spans),
+    )
+    const output = either.flatMap(
+      either.flatMap(program, evaluate(configuration, runtimeContext)),
+      result => unparse(result, prettyPlz),
+    )
+    return either.match(output, {
+      left: error => ({ kind: 'failure', text: `Error: ${error.message}` }),
+      right: text => ({ kind: 'output', text }),
+    })
+  } catch (error) {
+    return {
+      kind: 'failure',
+      text: reportCrash(error),
+    }
+  }
+}
+
+addEventListener('message', (event: MessageEvent<MessageToWorker>) => {
+  const request = event.data
+  post(request.kind === 'run' ? run(request) : respond(request))
 })

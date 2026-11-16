@@ -10,7 +10,10 @@
         --background: light-dark(#ffffff, #121314);
         --header-background: light-dark(#fafafd, #000000);
         --foreground: light-dark(#202020, #bbbebf);
+        --muted: light-dark(#606060, #8c8c8c);
         --border: light-dark(#e2e2e5, #2a2b2c);
+        --failure: light-dark(#ad0707, #f48771);
+        --monospace: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
         font-family: system-ui, sans-serif;
         font-size: 14px;
       }
@@ -43,6 +46,26 @@
       h1 a:hover {
         text-decoration: underline;
       }
+      button,
+      input,
+      textarea {
+        font: inherit;
+        color: var(--foreground);
+        background: var(--background);
+        border: 1px solid var(--border);
+        border-radius: 4px;
+      }
+      button {
+        padding: 4px 8px;
+        cursor: pointer;
+      }
+      #run {
+        align-self: flex-start;
+        padding-inline: 16px;
+      }
+      button:hover {
+        border-color: var(--muted);
+      }
       main {
         display: flex;
         flex: 1;
@@ -51,6 +74,45 @@
       #editor {
         flex: 1;
         min-width: 0;
+      }
+      aside {
+        display: flex;
+        flex-direction: column;
+        gap: 12px;
+        box-sizing: border-box;
+        width: 40%;
+        padding: 12px 16px;
+        border-left: 1px solid var(--border);
+        overflow: auto;
+      }
+      label {
+        display: flex;
+        flex-direction: column;
+        gap: 4px;
+        color: var(--muted);
+        font-size: 12px;
+      }
+      input,
+      textarea,
+      output {
+        font-family: var(--monospace);
+        font-size: 13px;
+      }
+      input,
+      textarea {
+        padding: 6px 8px;
+        resize: vertical;
+      }
+      output div {
+        white-space: pre-wrap;
+        overflow-wrap: anywhere;
+      }
+      output .log,
+      #status {
+        color: var(--muted);
+      }
+      output .failure {
+        color: var(--failure);
       }
     </style>
     <!-- bundled style -->
@@ -61,6 +123,32 @@
     </header>
     <main>
       <div id="editor"></div>
+      <aside>
+        <label>
+          Arguments
+          <input
+            id="arguments"
+            spellcheck="false"
+            autocomplete="off"
+            placeholder="--name=Alice"
+          />
+        </label>
+        <label>
+          Environment
+          <textarea
+            id="environment"
+            spellcheck="false"
+            rows="2"
+            placeholder="NAME=value"
+          ></textarea>
+        </label>
+        <button id="run" type="button" title="Run with Ctrl+Enter or ⌘+Enter">
+          Run
+        </button>
+        <output id="output" role="log" aria-label="Output">
+          <div id="status">Run the program to see its output.</div>
+        </output>
+      </aside>
     </main>
     <!-- bundled script -->
   </body>
