@@ -10,7 +10,9 @@
   },
   "dependencies": {
     "@matt.kantor/please": "file:..",
-    "monaco-editor": "^0.57.0"
+    "monaco-editor": "^0.57.0",
+    "vscode-oniguruma": "^2.0.1",
+    "vscode-textmate": "^9.3.2"
   },
   "devDependencies": {
     "esbuild": "^0.28.2"

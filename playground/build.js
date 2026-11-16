@@ -28,7 +28,7 @@ const bundle = async (entryPoint, define = {}) => {
     target: 'es2022',
     alias: { 'node:util': path.join(sourceDirectory, 'node-util.ts') },
     define,
-    loader: { '.ttf': 'dataurl' },
+    loader: { '.ttf': 'dataurl', '.wasm': 'binary' },
     outdir: outputDirectory,
     write: false,
   })

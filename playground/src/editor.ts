@@ -12,6 +12,7 @@ import 'monaco-editor/features/linesOperations/register'
 import 'monaco-editor/features/multicursor/register'
 import 'monaco-editor/features/toggleTabFocusMode/register'
 import 'monaco-editor/features/wordOperations/register'
+import { registerHighlighting } from './highlighting.js'
 import { languageConfiguration } from './language-configuration.js'
 import { elementById } from './utilities.js'
 
@@ -21,6 +22,7 @@ import { elementById } from './utilities.js'
 export const createEditor = (source: string): monaco.editor.ITextModel => {
   monaco.languages.register({ id: languageId })
   monaco.languages.setLanguageConfiguration(languageId, languageConfiguration)
+  registerHighlighting(languageId)
 
   const darkColorScheme = matchMedia('(prefers-color-scheme: dark)')
   const themeOptions = () => ({
