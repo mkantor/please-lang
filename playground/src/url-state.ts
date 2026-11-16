@@ -26,6 +26,18 @@ export const syncWithUrl = (
   })
 }
 
+/**
+ * Shows the given state. The replaced state stays in the browser's history, so
+ * going back restores it.
+ */
+export const navigateTo = (
+  state: StateStore,
+  newState: PlaygroundState,
+): void => {
+  history.replaceState(null, '', `#${encodeState(state.current())}`)
+  location.hash = encodeState(newState)
+}
+
 export const encodeState = (state: PlaygroundState): string =>
   new URLSearchParams(state).toString()
 

@@ -5,11 +5,12 @@
  */
 
 import * as esbuild from 'esbuild'
-import { mkdir, readFile, writeFile } from 'node:fs/promises'
+import { mkdir, readdir, readFile, writeFile } from 'node:fs/promises'
 import path from 'node:path'
 
 const sourceDirectory = path.join(import.meta.dirname, 'src')
 const outputDirectory = path.join(import.meta.dirname, 'dist')
+const examplesDirectory = path.join(import.meta.dirname, '../examples')
 
 /**
  * Bundles an entry point, returning the contents of each output file by
@@ -37,6 +38,20 @@ const bundle = async (entryPoint, define = {}) => {
   )
 }
 
+const exampleOptions = await Promise.all(
+  (await readdir(examplesDirectory))
+    .filter(fileName => fileName.endsWith('.plz'))
+    .sort()
+    .map(async fileName => {
+      const source = await readFile(
+        path.join(examplesDirectory, fileName),
+        'utf8',
+      )
+      const value = source.replaceAll('&', '&amp;').replaceAll('"', '&quot;')
+      return `<option value="${value}">${fileName}</option>`
+    }),
+)
+
 const { '.js': languageWorkerSource } = await bundle(
   path.join(sourceDirectory, 'language-worker.ts'),
 )
@@ -50,6 +65,7 @@ const template = await readFile(
 )
 const page = template
   // These HTML comments are template variables in index.html.
+  .replace('<!-- examples -->', () => exampleOptions.join(''))
   .replace('<!-- bundled style -->', () => `<style>${style}</style>`)
   .replace(
     '<!-- bundled script -->',

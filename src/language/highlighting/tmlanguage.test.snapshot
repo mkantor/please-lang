@@ -961,7 +961,7 @@ exports[`scopes assigned to the examples > lookup-environment-variable.plz 1`] =
 "*" comment.block.plz
 "  * Looks up the value of the given environment variable." comment.block.plz
 "  *" comment.block.plz
-"  * Usage: cat ./examples/lookup-environment-variable.plz | ./please --variable=PATH" comment.block.plz
+"  * Usage: cat ./examples/lookup-environment-variable.plz | GREETING=hello ./please --variable=GREETING" comment.block.plz
 "  " comment.block.plz
 "*/" punctuation.definition.comment.end.plz
 "@runtime" storage.modifier.plz

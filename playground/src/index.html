@@ -30,6 +30,8 @@
       }
       header {
         display: flex;
+        align-items: center;
+        gap: 12px;
         padding: 8px 16px;
         border-bottom: 1px solid var(--border);
         background: var(--header-background);
@@ -48,6 +50,7 @@
       }
       button,
       input,
+      select,
       textarea {
         font: inherit;
         color: var(--foreground);
@@ -55,15 +58,20 @@
         border: 1px solid var(--border);
         border-radius: 4px;
       }
-      button {
+      button,
+      select {
         padding: 4px 8px;
         cursor: pointer;
+      }
+      select {
+        min-width: 0;
       }
       #run {
         align-self: flex-start;
         padding-inline: 16px;
       }
-      button:hover {
+      button:hover,
+      select:hover {
         border-color: var(--muted);
       }
       main {
@@ -158,6 +166,10 @@
   </head>
   <body>
     <header>
+      <select id="examples" aria-label="Examples">
+        <option value="" disabled>Examples</option>
+        <!-- examples -->
+      </select>
       <h1><a href="https://github.com/mkantor/please-lang">Please</a></h1>
     </header>
     <div id="views" role="radiogroup" aria-label="View">
