@@ -12,3 +12,8 @@ npm run build --workspace=playground
 ```
 
 Then open `playground/dist/index.html` in a browser.
+
+## Deployment
+
+Each push to `main` deploys the playground to
+[GitHub Pages](https://mkantor.github.io/please-lang/).
