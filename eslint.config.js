@@ -7,10 +7,10 @@ import tseslint from 'typescript-eslint'
 
 export default defineConfig(
   {
-    ignores: ['dist', 'dist-test', 'editors/*/dist', '*.tsbuildinfo'],
+    ignores: ['**/dist', '**/dist-test', '*.tsbuildinfo'],
   },
   {
-    files: ['src/**/*.ts', 'editors/*/src/**/*.ts'],
+    files: ['src/**/*.ts', 'editors/*/src/**/*.ts', 'playground/src/**/*.ts'],
     extends: [
       eslint.configs.recommended,
       ...tseslint.configs.strictTypeChecked,

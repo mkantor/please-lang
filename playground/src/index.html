@@ -1,0 +1,67 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Please Playground</title>
+    <style>
+      :root {
+        color-scheme: light dark;
+        --background: light-dark(#ffffff, #121314);
+        --header-background: light-dark(#fafafd, #000000);
+        --foreground: light-dark(#202020, #bbbebf);
+        --border: light-dark(#e2e2e5, #2a2b2c);
+        font-family: system-ui, sans-serif;
+        font-size: 14px;
+      }
+      html,
+      body {
+        height: 100%;
+        margin: 0;
+      }
+      body {
+        display: flex;
+        flex-direction: column;
+        background: var(--background);
+        color: var(--foreground);
+      }
+      header {
+        display: flex;
+        padding: 8px 16px;
+        border-bottom: 1px solid var(--border);
+        background: var(--header-background);
+      }
+      h1 {
+        margin: 0 0 0 auto;
+        font-size: 16px;
+        font-weight: 600;
+      }
+      h1 a {
+        color: inherit;
+        text-decoration: none;
+      }
+      h1 a:hover {
+        text-decoration: underline;
+      }
+      main {
+        display: flex;
+        flex: 1;
+        min-height: 0;
+      }
+      #editor {
+        flex: 1;
+        min-width: 0;
+      }
+    </style>
+    <!-- bundled style -->
+  </head>
+  <body>
+    <header>
+      <h1><a href="https://github.com/mkantor/please-lang">Please</a></h1>
+    </header>
+    <main>
+      <div id="editor"></div>
+    </main>
+    <!-- bundled script -->
+  </body>
+</html>

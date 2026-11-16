@@ -12,7 +12,7 @@ Editor support for `.plz` files.
 From the repository root:
 
 ```sh
-npm install # installs both packages and links this one to the compiler
+npm install # installs all packages and links this one to the compiler
 npm run build:all
 ```
 
