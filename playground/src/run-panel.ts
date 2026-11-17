@@ -13,6 +13,7 @@ export const setUpRunPanel = (state: StateStore): void => {
   const runButton = elementById('run', HTMLButtonElement)
   const output = elementById('output', HTMLOutputElement)
   const status = elementById('status', HTMLDivElement)
+  const runTab = elementById('show-run', HTMLInputElement)
 
   // The worker running the program, if any. Mutable so the run can be stopped.
   // Each run gets a fresh worker because stopping a run means terminating its
@@ -41,6 +42,10 @@ export const setUpRunPanel = (state: StateStore): void => {
   }
 
   const run = (): void => {
+    if (!output.checkVisibility()) {
+      runTab.checked = true
+      runTab.focus() // Otherwise focus would be lost when the editor is hidden.
+    }
     finishRunning('')
     output.replaceChildren(status)
     either.match(requestFromState(state.current()), {

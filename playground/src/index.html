@@ -114,6 +114,45 @@
       output .failure {
         color: var(--failure);
       }
+      #views {
+        display: none;
+      }
+      @media (max-width: 700px) {
+        #views {
+          display: flex;
+          border-bottom: 1px solid var(--border);
+        }
+        #views label {
+          flex: 1;
+          align-items: center;
+          padding: 8px;
+          font-size: inherit;
+          cursor: pointer;
+        }
+        #views label:hover,
+        #views label:has(:checked) {
+          color: var(--foreground);
+        }
+        #views label:has(:checked) {
+          border-bottom: 2px solid;
+        }
+        #views label:has(:focus-visible) {
+          outline: auto;
+          outline-offset: -2px;
+        }
+        #views input {
+          position: absolute;
+          opacity: 0;
+        }
+        body:has(#show-code:checked) aside,
+        body:has(#show-run:checked) #editor {
+          display: none;
+        }
+        aside {
+          flex: 1;
+          border-left: none;
+        }
+      }
     </style>
     <!-- bundled style -->
   </head>
@@ -121,6 +160,16 @@
     <header>
       <h1><a href="https://github.com/mkantor/please-lang">Please</a></h1>
     </header>
+    <div id="views" role="radiogroup" aria-label="View">
+      <label>
+        <input id="show-code" type="radio" name="view" checked />
+        Code
+      </label>
+      <label>
+        <input id="show-run" type="radio" name="view" />
+        Run
+      </label>
+    </div>
     <main>
       <div id="editor"></div>
       <aside>
