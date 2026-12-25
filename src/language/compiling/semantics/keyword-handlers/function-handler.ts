@@ -32,7 +32,6 @@ import {
   stringifyKeyPathForInternalUse,
   types,
   updateValueAtKeyPathInSemanticGraph,
-  withDynamicEvaluationState,
   type ApplicationChainEntry,
   type Expression,
   type ExpressionContext,
@@ -110,20 +109,31 @@ const makeFunctionFromElaboratedExpression = (
           })
         } else {
           return either.makeRight(
-            makeFunctionNodeFromDefinition({
-              signature: inferredType.signature,
-              definition: { expression: functionExpression, context },
-              call: (argument, applySiteContext) =>
-                apply(functionExpression, inferredType.signature, argument, {
-                  functionDefinitionContext: context,
-                  applySiteContext,
-                }),
-            }),
+            makeApplicableFunctionNode(
+              functionExpression,
+              inferredType.signature,
+              context,
+            ),
           )
         }
       }),
     ),
   )
+
+const makeApplicableFunctionNode = (
+  expression: FunctionExpression,
+  signature: FunctionNode['signature'],
+  functionDefinitionContext: ExpressionContext,
+): FunctionNode =>
+  makeFunctionNodeFromDefinition({
+    signature,
+    definition: { expression, context: functionDefinitionContext },
+    call: (argument, applySiteContext) =>
+      apply(expression, signature, argument, {
+        functionDefinitionContext,
+        applySiteContext,
+      }),
+  })
 
 const checkForDuplicateHoles = (
   expression: FunctionExpression,
@@ -307,24 +317,11 @@ const apply = (
                           // Include the function itself to allow recursion.
                           [
                             ownKey,
-                            makeFunctionNodeFromDefinition({
+                            makeApplicableFunctionNode(
+                              expression,
                               signature,
-                              definition: {
-                                expression,
-                                context: functionDefinitionContext,
-                              },
-                              call: (
-                                argument,
-                                applySiteContextOfNestedApplication,
-                              ) =>
-                                apply(expression, signature, argument, {
-                                  functionDefinitionContext,
-                                  applySiteContext: withDynamicEvaluationState(
-                                    applySiteContext,
-                                    applySiteContextOfNestedApplication,
-                                  ),
-                                }),
-                            }),
+                              functionDefinitionContext,
+                            ),
                           ],
                           // In the spliced program, these bindings' values
                           // would contain this object instead.

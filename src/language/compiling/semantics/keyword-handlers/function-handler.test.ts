@@ -1,7 +1,7 @@
 import either from '@matt.kantor/either'
 import option from '@matt.kantor/option'
 import assert from 'node:assert'
-import { testCases } from '../../../../test-utilities.test.js'
+import { compileAndRun, testCases } from '../../../../test-utilities.test.js'
 import {
   defaultConfiguration,
   type Configuration,
@@ -247,5 +247,19 @@ testCases(
         /evaluation did not terminate: exceeded 3 /,
       )
     },
+  ],
+])
+
+compileAndRun('type parameters of functions which call themselves', [
+  [
+    `{
+      f: (a: { n: :Integer, b: ?t }) => @if {
+        :a.n > 0
+        then: :f({ n: 0, b: text })
+        else: ((c: :t) => :c)(:a.b)
+      }
+      main: :f({ n: 1, b: 1 })
+    }.main`,
+    either.makeRight('text'),
   ],
 ])
