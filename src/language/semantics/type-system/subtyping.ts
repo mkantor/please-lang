@@ -18,6 +18,7 @@ import {
 } from './type-formats/union-type.js'
 import { containedTypeParameters } from './type-parameter-analysis.js'
 import {
+  concreteUpperBound,
   getTypesForTypeParameters,
   reduceStuckApplication,
   resolveApplication,
@@ -456,25 +457,34 @@ type ObjectTypeDiscriminant = {
 
 /**
  * Properties of `source` potentially worth splitting on for assignability
- * checks: unions of literal atoms which some member of `target` also requires.
- * Splitting on anything else would be wasted work.
+ * checks: unions of literal atoms (or types bounded by them) which some member
+ * of `target` also requires. Splitting on anything else would be wasted work.
  */
 const relevantDiscriminantsOfObjectType = (
   source: ObjectType,
   target: UnionType,
-): readonly ObjectTypeDiscriminant[] =>
-  Object.entries(source.children).flatMap(
-    ([key, child]): readonly ObjectTypeDiscriminant[] =>
-      child.kind !== 'union' || !someMemberOfUnionRequiresKey(key, target) ?
-        []
-      : option.match(asUnionWithLiteralAtomMembers(child), {
-          none: _ => [],
-          some: atoms =>
-            atoms.members.size > 1 ?
-              [{ key, possibleValues: [...atoms.members] }]
-            : [],
-        }),
+): readonly ObjectTypeDiscriminant[] => {
+  const relevantProperties = Object.entries(source.children).filter(
+    ([key, _child]) => someMemberOfUnionRequiresKey(key, target),
   )
+  return [
+    ...relevantProperties,
+    // Upper bounds come last because `target` may only accept the exact type.
+    ...relevantProperties.map(
+      ([key, child]) => [key, concreteUpperBound(child)] as const,
+    ),
+  ].flatMap(([key, type]): readonly ObjectTypeDiscriminant[] =>
+    type.kind !== 'union' ?
+      []
+    : option.match(asUnionWithLiteralAtomMembers(type), {
+        none: _ => [],
+        some: atoms =>
+          atoms.members.size > 1 ?
+            [{ key, possibleValues: [...atoms.members] }]
+          : [],
+      }),
+  )
+}
 
 const someMemberOfUnionRequiresKey = (key: Atom, union: UnionType): boolean =>
   union.members

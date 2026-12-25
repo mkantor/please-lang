@@ -1325,6 +1325,24 @@ testCases(
 
   [
     `{
+      f: (a: { b: 1, c: :Integer } | { b: 2, c: :Integer }) => :a.b
+      g: (d: 1 | 2) => :f({ b: :d, c: 5 })
+      main: :g(2)
+    }.main`,
+    success('2'),
+  ],
+
+  [
+    `{
+      f: (a: { b: 1, c: :Integer } | { b: 2, c: :Integer }) => :a.b
+      g: (d: :Boolean) => :f({ b: @if { :d, 1, 2 }, c: 5 })
+      main: :g(false)
+    }.main`,
+    success('2'),
+  ],
+
+  [
+    `{
       f: (u: { x: 1 } | { x: 2, y: 3 }) => :u.x
       r: :f(@runtime { _ => { x: 2, y: 3 } }) ~ (1 | 2)
     }`,

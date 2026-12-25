@@ -1825,6 +1825,51 @@ typeAssignabilitySuite('object source split over a union-valued property', [
     ],
     false,
   ],
+
+  // `{ tag: (?x: a | b), value: :Atom }` is assignable to `{ tag: a, value: :Atom } | { tag: b, value: :Atom }`
+  [
+    [
+      makeObjectType({ tag: extendsUnionOfAtoms, value: atom }),
+      makeUnionType([
+        makeObjectType({ tag: makeUnionType(['a']), value: atom }),
+        makeObjectType({ tag: makeUnionType(['b']), value: atom }),
+      ]),
+    ],
+    true,
+  ],
+
+  // `{ tag: (?x: a | b), value: :Atom }` is not assignable to `{ tag: a, value: :Atom } | { tag: c, value: :Atom }`
+  [
+    [
+      makeObjectType({ tag: extendsUnionOfAtoms, value: atom }),
+      makeUnionType([
+        makeObjectType({ tag: makeUnionType(['a']), value: atom }),
+        makeObjectType({ tag: makeUnionType(['c']), value: atom }),
+      ]),
+    ],
+    false,
+  ],
+
+  // `{ tag: (?x: a | b), value: c | d }` is assignable to `{ tag: :x, value: c } | { tag: :x, value: d }`
+  [
+    [
+      makeObjectType({
+        tag: extendsUnionOfAtoms,
+        value: makeUnionType(['c', 'd']),
+      }),
+      makeUnionType([
+        makeObjectType({
+          tag: extendsUnionOfAtoms,
+          value: makeUnionType(['c']),
+        }),
+        makeObjectType({
+          tag: extendsUnionOfAtoms,
+          value: makeUnionType(['d']),
+        }),
+      ]),
+    ],
+    true,
+  ],
 ])
 
 // The upper bound is `atom | object`, which is assignable to `something` but
