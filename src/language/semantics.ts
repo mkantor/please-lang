@@ -128,6 +128,7 @@ export {
   serialize,
   stringifyResolvedTypeForEndUser,
   stringifySemanticGraphForEndUser,
+  stringifyTargetTypeForEndUser,
   typeAsDisplayed,
   typeToSemanticGraph,
   updateValueAtKeyPathInSemanticGraph,
