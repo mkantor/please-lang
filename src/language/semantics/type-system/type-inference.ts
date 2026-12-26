@@ -12,6 +12,7 @@ import {
   isFunctionNode,
   lookup,
   makeRuntimeExpression,
+  noRigidTypeParameters,
   programWithValueAtKeyPath,
   readApplyExpression,
   readCheckExpression,
@@ -92,6 +93,7 @@ import {
   argumentWithOwnTypeParametersInstantiated,
   getTypesForTypeParameters,
   replaceAllTypeParametersWithTheirConstraints,
+  supplyTypeArgument,
   supplyTypeArguments,
 } from './type-substitution.js'
 
@@ -400,6 +402,7 @@ const inferTypeImplementation = (
       inferTypeOfFunctionExpression(
         functionExpressionResult.value,
         inferTypeImplementation,
+        (functionType, _ownTypeParameters) => functionType,
         parameterTypes,
         assumptions,
         context,
@@ -634,15 +637,17 @@ const inferTypeImplementation = (
             )
             // A generic argument's own type parameters are instantiated before
             // type arguments are inferred from it, so they don't escape.
+            const instantiated = (argumentTypeToInstantiate: Type) =>
+              argumentWithOwnTypeParametersInstantiated({
+                argumentType: argumentTypeToInstantiate,
+                parameterType: combinedParameterType,
+                rigidTypeParameters: () =>
+                  typeParametersWithinEnclosingParameterTypes,
+              })
             const typeArgumentsInferredFrom = (argumentTypeToInferFrom: Type) =>
               getTypesForTypeParameters({
                 parameterType: combinedParameterType,
-                argumentType: argumentWithOwnTypeParametersInstantiated({
-                  argumentType: argumentTypeToInferFrom,
-                  parameterType: combinedParameterType,
-                  rigidTypeParameters: () =>
-                    typeParametersWithinEnclosingParameterTypes,
-                }),
+                argumentType: instantiated(argumentTypeToInferFrom),
               })
             const typeArguments = typeArgumentsInferredFrom(argumentType)
             const boundTypeParameters = new Set(
@@ -717,7 +722,9 @@ const inferTypeImplementation = (
                   applicationIsStuck ?
                     makeApplicationType(
                       appliedFunctionType,
-                      argumentType,
+                      // Instantiate this now, while it's known which type
+                      // parameters are rigid.
+                      instantiated(argumentType),
                       parametersStuckOn,
                     )
                   : eagerReturnType,
@@ -835,7 +842,13 @@ const inferTypeImplementation = (
               message:
                 '`@object` excess clause keys must not reference type parameters',
             })
-          : !isAssignable({ source: keysType, target: types.atom }) ?
+          : (
+            !isAssignable({
+              source: keysType,
+              target: types.atom,
+              rigidTypeParameters: noRigidTypeParameters,
+            })
+          ) ?
             either.makeLeft({
               kind: 'typeMismatch',
               message: `\`@object\` excess clause keys must be an atom subtype, but \`${stringifyResolvedTypeForEndUser(
@@ -977,6 +990,7 @@ const inferTypeOfTypeAnnotationImplementation = (
         inferTypeOfFunctionExpression(
           expression,
           inferTypeOfTypeAnnotationImplementation,
+          asFunctionTypeInAnnotation,
           parameterTypesAtDefinition,
           assumptions,
           definitionContext,
@@ -986,6 +1000,7 @@ const inferTypeOfTypeAnnotationImplementation = (
     return inferTypeOfFunctionExpression(
       functionExpressionResult.value,
       inferTypeOfTypeAnnotationImplementation,
+      asFunctionTypeInAnnotation,
       parameterTypes,
       assumptions,
       context,
@@ -1043,9 +1058,30 @@ const inferTypeOfTypeAnnotationImplementation = (
   }
 }
 
+const asFunctionTypeInAnnotation = (
+  functionType: Type,
+  ownTypeParameters: ReadonlySet<symbol>,
+): Type =>
+  containedTypeParameters(functionType)
+    .values()
+    .flatMap(({ typeParameters }) => typeParameters.members)
+    .filter(typeParameter => ownTypeParameters.has(typeParameter.identity))
+    .reduce<Type>(
+      (partiallyUpdatedType, typeParameter) =>
+        supplyTypeArgument(partiallyUpdatedType, typeParameter, {
+          ...typeParameter,
+          isBoundByFunctionTypeInAnnotation: true,
+        }),
+      functionType,
+    )
+
 const inferTypeOfFunctionExpression = (
   expression: FunctionExpression,
   inferTypeOfBody: TypeInferrer,
+  adjustFunctionType: (
+    functionType: Type,
+    ownTypeParameters: ReadonlySet<symbol>,
+  ) => Type,
   parameterTypes: ReadonlyMap<Atom, Type>,
   assumptions: TypeAssumptions,
   context: ExpressionContext,
@@ -1064,10 +1100,13 @@ const inferTypeOfFunctionExpression = (
           contextWithinExpression(context, ['1', 'body']),
         ),
         returnType =>
-          makeFunctionType({
-            parameter: parameterTypeInfo.parameterType,
-            return: returnType,
-          }),
+          adjustFunctionType(
+            makeFunctionType({
+              parameter: parameterTypeInfo.parameterType,
+              return: returnType,
+            }),
+            parameterTypeInfo.typeParametersBoundByFunction,
+          ),
       ),
   )
 
@@ -1107,9 +1146,21 @@ const inferTypeOfIfExpression = (
       contextWithinExpression(context, ['1', 'condition']),
     ),
     conditionType => {
-      if (isAssignable({ source: conditionType, target: 'true' })) {
+      if (
+        isAssignable({
+          source: conditionType,
+          target: 'true',
+          rigidTypeParameters: noRigidTypeParameters,
+        })
+      ) {
         return inferThen()
-      } else if (isAssignable({ source: conditionType, target: 'false' })) {
+      } else if (
+        isAssignable({
+          source: conditionType,
+          target: 'false',
+          rigidTypeParameters: noRigidTypeParameters,
+        })
+      ) {
         return inferElse()
       } else if (containedTypeParameters(conditionType).size > 0) {
         // The condition depends on a type parameter, so keep the choice
@@ -1495,12 +1546,16 @@ const recursivelyOpenObjectTypes = (type: Type): Type =>
         makeIntrinsicApplicationType(
           type.parameterTypes,
           type.reduce,
-          parameterTypes =>
-            recursivelyOpenObjectTypes(type.computeUpperBound(parameterTypes)),
+          (parameterTypes, rigidTypeParameters) =>
+            recursivelyOpenObjectTypes(
+              type.computeUpperBound(parameterTypes, rigidTypeParameters),
+            ),
           option.map(
             type.computeLowerBound,
-            computeLowerBound => parameterTypes =>
-              recursivelyOpenObjectTypes(computeLowerBound(parameterTypes)),
+            computeLowerBound => (parameterTypes, rigidTypeParameters) =>
+              recursivelyOpenObjectTypes(
+                computeLowerBound(parameterTypes, rigidTypeParameters),
+              ),
           ),
           type.functionKeyPath,
         ),

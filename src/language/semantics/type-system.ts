@@ -1,7 +1,7 @@
 export { canonicalSpellingOf } from './type-system/canonical-type-spellings.js'
 export { typeFromSemanticGraph } from './type-system/literal-type.js'
 export * as types from './type-system/prelude-types.js'
-export { isAssignable } from './type-system/subtyping.js'
+export { isAssignable, noRigidTypeParameters } from './type-system/subtyping.js'
 export * from './type-system/type-formats/application-type.js'
 export * from './type-system/type-formats/function-type.js'
 export * from './type-system/type-formats/indexed-access-type.js'
@@ -43,7 +43,9 @@ export {
   getTypesForFlexibleTypeParameters,
   getTypesForTypeParameters,
   replaceAllTypeParametersWithTheirConstraints,
+  replaceFlexibleTypeParametersWithTheirConstraints,
   supplyTypeArgument,
   supplyTypeArguments,
+  typeParametersChosenByAppliedFunction,
   withStuckApplicationsResolved,
 } from './type-system/type-substitution.js'

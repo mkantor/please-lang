@@ -6,7 +6,11 @@ import type { NonEmptyKeyPath } from '../key-path.js'
 import { objectNodeFromOrderedEntries } from '../object-node.js'
 import type { SemanticGraph } from '../semantic-graph.js'
 import { nothing } from './prelude-types.js'
-import { effectiveExcessClauses, isAssignable } from './subtyping.js'
+import {
+  effectiveExcessClauses,
+  isAssignable,
+  noRigidTypeParameters,
+} from './subtyping.js'
 import {
   makeApplicationType,
   type ApplicationType,
@@ -21,6 +25,7 @@ import {
 } from './type-formats/indexed-access-type.js'
 import {
   makeIntrinsicApplicationType,
+  type IntrinsicApplicationBound,
   type IntrinsicApplicationType,
 } from './type-formats/intrinsic-application-type.js'
 import { matchTypeFormat } from './type-formats/match-type-format.js'
@@ -214,14 +219,22 @@ export const applyKeyPathToType = (
 export const replaceAllTypeParametersWithTheirConstraints = (
   type: Type,
 ): Type =>
+  replaceFlexibleTypeParametersWithTheirConstraints(type, noRigidTypeParameters)
+
+export const replaceFlexibleTypeParametersWithTheirConstraints = (
+  type: Type,
+  rigidTypeParameters: ReadonlySet<symbol>,
+): Type =>
   type.kind === 'intrinsicApplication' ?
-    replaceAllTypeParametersWithTheirConstraints(
-      type.computeUpperBound(type.parameterTypes),
+    replaceFlexibleTypeParametersWithTheirConstraints(
+      type.computeUpperBound(type.parameterTypes, rigidTypeParameters),
+      rigidTypeParameters,
     )
     // TODO: Specialize the below to only traverse `type` once.
   : containedTypeParameters(type)
       .values()
       .flatMap(({ typeParameters }) => typeParameters.members)
+      .filter(typeParameter => !rigidTypeParameters.has(typeParameter.identity))
       .reduce<Type>(
         (partiallyAppliedType, typeParameter) =>
           supplyTypeArgument(
@@ -312,7 +325,10 @@ export const upperBoundOfStuckType = (
         // TODO: Feels like this case should look like the following, but `none`
         // seems to work (I'm not sure execution can ever make it here):
         // return option.makeSome(
-        //   stuckType.computeUpperBound(stuckType.parameterTypes),
+        //   stuckType.computeUpperBound(
+        //     stuckType.parameterTypes,
+        //     noRigidTypeParameters,
+        //   ),
         // )
         return option.none
     }
@@ -485,6 +501,7 @@ export const getTypesForTypeParameters = ({
             target: replaceAllTypeParametersWithTheirConstraints(
               parameterType.constraint.assignableTo,
             ),
+            rigidTypeParameters: noRigidTypeParameters,
           })
         ) ?
           new Map([[parameterType, argumentType]])
@@ -525,6 +542,7 @@ export const getTypesForTypeParameters = ({
                       replaceAllTypeParametersWithTheirConstraints(
                         parameterMember,
                       ),
+                    rigidTypeParameters: noRigidTypeParameters,
                   }),
                 )
                 .flatMap(candidate => [
@@ -564,9 +582,77 @@ export const getTypesForFlexibleTypeParameters = ({
     getTypesForTypeParameters({ parameterType, argumentType })
       .entries()
       .filter(
-        ([typeParameter]) => !rigidTypeParameters.has(typeParameter.identity),
+        ([typeParameter, typeArgument]) =>
+          !rigidTypeParameters.has(typeParameter.identity) &&
+          // `getTypesForTypeParameters` checks constraints as if no type
+          // parameters were rigid.
+          satisfiesConstraint(typeParameter, typeArgument, rigidTypeParameters),
       ),
   )
+
+type Variance = 'covariant' | 'contravariant'
+
+/**
+ * For example, a function whose parameter is `(f: :Integer ~> :Integer)` chooses
+ * what to pass to `f`, so its argument must accept every integer.
+ */
+export const typeParametersChosenByAppliedFunction = (
+  parameterType: Type,
+): ReadonlySet<symbol> => {
+  const occurrences = occurrencesOfTypeParametersBoundByFunctionTypes(
+    parameterType,
+    'covariant',
+  )
+  return new Set(
+    occurrences
+      .filter(
+        ([identity, variance], index) =>
+          variance === 'contravariant' &&
+          // TODO: Handle contravariant occurrences after the first one. For
+          // example, `(f: ((a: :Integer ~> :Integer) => :a))` shouldn't accept
+          // `(b: 3 ~> :Integer) => (c: 3) => :b(:c)`.
+          occurrences.findIndex(([other]) => other === identity) === index,
+      )
+      .map(([identity]) => identity),
+  )
+}
+
+const occurrencesOfTypeParametersBoundByFunctionTypes = (
+  type: Type,
+  variance: Variance,
+): readonly (readonly [identity: symbol, variance: Variance])[] =>
+  isCanonicalTopType(type) ?
+    []
+  : matchTypeFormat(type, {
+      application: _ => [],
+      function: type => [
+        ...occurrencesOfTypeParametersBoundByFunctionTypes(
+          type.signature.parameter,
+          variance === 'covariant' ? 'contravariant' : 'covariant',
+        ),
+        ...occurrencesOfTypeParametersBoundByFunctionTypes(
+          type.signature.return,
+          variance,
+        ),
+      ],
+      indexedAccess: _ => [],
+      intrinsicApplication: _ => [],
+      object: type =>
+        Object.values(type.children).flatMap(child =>
+          occurrencesOfTypeParametersBoundByFunctionTypes(child, variance),
+        ),
+      opaque: _ => [],
+      parameter: type =>
+        type.isBoundByFunctionTypeInAnnotation ?
+          [[type.identity, variance]]
+        : [],
+      union: type =>
+        [...type.members].flatMap(member =>
+          typeof member === 'string' ?
+            []
+          : occurrencesOfTypeParametersBoundByFunctionTypes(member, variance),
+        ),
+    })
 
 /**
  * Instantiates a function argument's own type parameters, using what it will be
@@ -587,7 +673,9 @@ export const argumentWithOwnTypeParametersInstantiated = ({
       instantiationsOfArgumentsOwnTypeParameters(
         argumentType,
         parameterType,
-        rigidTypeParameters(),
+        rigidTypeParameters().union(
+          typeParametersChosenByAppliedFunction(parameterType),
+        ),
       ),
     )
   : argumentType
@@ -621,16 +709,18 @@ const instantiationsOfArgumentsOwnTypeParameters = (
 
   const instantiationsFromParameters =
     instantiationsOfOwnTypeParametersByIdentity(
-      getTypesForTypeParameters({
+      getTypesForFlexibleTypeParameters({
         parameterType: argumentType.signature.parameter,
         argumentType: parameterType.signature.parameter,
+        rigidTypeParameters,
       }),
     )
 
   const instantiationsFromReturns = instantiationsOfOwnTypeParametersByIdentity(
-    getTypesForTypeParameters({
+    getTypesForFlexibleTypeParameters({
       parameterType: argumentType.signature.return,
       argumentType: parameterType.signature.return,
+      rigidTypeParameters,
     }),
   )
 
@@ -652,6 +742,20 @@ const instantiationsOfArgumentsOwnTypeParameters = (
     }),
   )
 }
+
+const satisfiesConstraint = (
+  typeParameter: TypeParameter,
+  typeArgument: Type,
+  rigidTypeParameters: ReadonlySet<symbol>,
+): boolean =>
+  isAssignable({
+    source: typeArgument,
+    target: replaceFlexibleTypeParametersWithTheirConstraints(
+      typeParameter.constraint.assignableTo,
+      rigidTypeParameters,
+    ),
+    rigidTypeParameters,
+  })
 
 /**
  * If `type` can be applied as a function, returns its signatures. Multiple
@@ -783,14 +887,16 @@ export const withStuckApplicationsResolved = (type: Type): Type =>
         makeIntrinsicApplicationType(
           type.parameterTypes,
           type.reduce,
-          parameterTypes =>
+          (parameterTypes, rigidTypeParameters) =>
             withStuckApplicationsResolved(
-              type.computeUpperBound(parameterTypes),
+              type.computeUpperBound(parameterTypes, rigidTypeParameters),
             ),
           option.map(
             type.computeLowerBound,
-            computeLowerBound => parameterTypes =>
-              withStuckApplicationsResolved(computeLowerBound(parameterTypes)),
+            computeLowerBound => (parameterTypes, rigidTypeParameters) =>
+              withStuckApplicationsResolved(
+                computeLowerBound(parameterTypes, rigidTypeParameters),
+              ),
           ),
           type.functionKeyPath,
         ),
@@ -924,8 +1030,8 @@ const reduceIntrinsicApplication = (
   reduce: (
     argumentValues: readonly SemanticGraph[],
   ) => Either<FunctionNodeCallError, Type>,
-  computeUpperBound: (parameterTypes: readonly Type[]) => Type,
-  computeLowerBound: Option<(parameterTypes: readonly Type[]) => Type>,
+  computeUpperBound: IntrinsicApplicationBound,
+  computeLowerBound: Option<IntrinsicApplicationBound>,
   functionKeyPath: Option<NonEmptyKeyPath>,
 ): Type => {
   const argumentPossibilities = parameterTypes.map(enumerateInhabitants)
@@ -962,7 +1068,7 @@ const reduceIndexedAccess = (object: Type, key: Type): Type => {
       key.kind === 'intrinsicApplication' &&
       containedTypeParameters(key).size === 0
     ) ?
-      key.computeUpperBound(key.parameterTypes)
+      key.computeUpperBound(key.parameterTypes, noRigidTypeParameters)
     : key
   return either.match(atomKeyPathComponentFromType(keyForIndexing), {
     left: _ =>

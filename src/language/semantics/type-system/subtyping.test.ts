@@ -25,11 +25,19 @@ import {
   pending,
   something,
 } from './prelude-types.js'
-import { isAssignable, simplifyUnionType } from './subtyping.js'
+import {
+  isAssignable,
+  noRigidTypeParameters,
+  simplifyUnionType,
+} from './subtyping.js'
 
 const typeAssignabilitySuite = testCases(
   ([source, target]: [source: Type, target: Type]) =>
-    isAssignable({ source, target }),
+    isAssignable({
+      source,
+      target,
+      rigidTypeParameters: noRigidTypeParameters,
+    }),
   ([source, target]) =>
     `assignability of \`${stringifyTypeForEndUser(source)}\` to \`${stringifyTypeForEndUser(target)}\``,
 )
@@ -1735,6 +1743,50 @@ typeAssignabilitySuite('generic function types (not assignable)', [
   ],
 ])
 
+const extendsInteger = makeTypeParameter('r', { assignableTo: integer })
+const acceptsExtendsInteger = makeFunctionType({
+  parameter: extendsInteger,
+  return: integer,
+})
+
+testCases(
+  ([source, target, rigidTypeParameters]: [
+    source: Type,
+    target: Type,
+    rigidTypeParameters: ReadonlySet<symbol>,
+  ]) => isAssignable({ source, target, rigidTypeParameters }),
+  ([source, target, rigidTypeParameters]) =>
+    `assignability of \`${stringifyTypeForEndUser(source)}\` to \`${stringifyTypeForEndUser(target)}\` with ${rigidTypeParameters.size === 0 ? 'nothing' : '`r`'} rigid`,
+)('rigid type parameters in a function type', [
+  // `(?r: :Integer) ~> :Integer` is assignable to `1 ~> :Integer`
+  [
+    [
+      acceptsExtendsInteger,
+      makeFunctionType({ parameter: makeUnionType(['1']), return: integer }),
+      noRigidTypeParameters,
+    ],
+    true,
+  ],
+  // `(?r: :Integer) ~> :Integer` is not assignable to `1 ~> :Integer` if `r` is rigid
+  [
+    [
+      acceptsExtendsInteger,
+      makeFunctionType({ parameter: makeUnionType(['1']), return: integer }),
+      new Set([extendsInteger.identity]),
+    ],
+    false,
+  ],
+  // `(?r: :Integer) ~> :Integer` is assignable to itself even if `r` is rigid
+  [
+    [
+      acceptsExtendsInteger,
+      makeFunctionType({ parameter: extendsInteger, return: integer }),
+      new Set([extendsInteger.identity]),
+    ],
+    true,
+  ],
+])
+
 typeAssignabilitySuite('union to type parameter (assignable)', [
   // `?a | :Nothing` is assignable to `?a`
   [[makeUnionType([A]), A], true],
@@ -1824,6 +1876,51 @@ typeAssignabilitySuite('object source split over a union-valued property', [
       makeUnionType([makeObjectType({ value: atom })]),
     ],
     false,
+  ],
+
+  // `{ tag: (?x: a | b), value: :Atom }` is assignable to `{ tag: a, value: :Atom } | { tag: b, value: :Atom }`
+  [
+    [
+      makeObjectType({ tag: extendsUnionOfAtoms, value: atom }),
+      makeUnionType([
+        makeObjectType({ tag: makeUnionType(['a']), value: atom }),
+        makeObjectType({ tag: makeUnionType(['b']), value: atom }),
+      ]),
+    ],
+    true,
+  ],
+
+  // `{ tag: (?x: a | b), value: :Atom }` is not assignable to `{ tag: a, value: :Atom } | { tag: c, value: :Atom }`
+  [
+    [
+      makeObjectType({ tag: extendsUnionOfAtoms, value: atom }),
+      makeUnionType([
+        makeObjectType({ tag: makeUnionType(['a']), value: atom }),
+        makeObjectType({ tag: makeUnionType(['c']), value: atom }),
+      ]),
+    ],
+    false,
+  ],
+
+  // `{ tag: (?x: a | b), value: c | d }` is assignable to `{ tag: :x, value: c } | { tag: :x, value: d }`
+  [
+    [
+      makeObjectType({
+        tag: extendsUnionOfAtoms,
+        value: makeUnionType(['c', 'd']),
+      }),
+      makeUnionType([
+        makeObjectType({
+          tag: extendsUnionOfAtoms,
+          value: makeUnionType(['c']),
+        }),
+        makeObjectType({
+          tag: extendsUnionOfAtoms,
+          value: makeUnionType(['d']),
+        }),
+      ]),
+    ],
+    true,
   ],
 ])
 

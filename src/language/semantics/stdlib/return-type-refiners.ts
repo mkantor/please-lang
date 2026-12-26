@@ -5,7 +5,10 @@ import {
   type Type,
 } from '../type-system.js'
 import { option as optionType } from '../type-system/prelude-types.js'
-import { isAssignable } from '../type-system/subtyping.js'
+import {
+  isAssignable,
+  noRigidTypeParameters,
+} from '../type-system/subtyping.js'
 
 /**
  * Builds a `computeRefinedReturnType` function for an operation closed over
@@ -18,7 +21,11 @@ export const closedOver =
   (argumentTypes: readonly Type[]): Type =>
     (
       argumentTypes.every(argumentType =>
-        isAssignable({ source: argumentType, target: closedType }),
+        isAssignable({
+          source: argumentType,
+          target: closedType,
+          rigidTypeParameters: noRigidTypeParameters,
+        }),
       )
     ) ?
       closedType
@@ -38,7 +45,13 @@ export const computeIsReturnType =
         '`is` function received more than one argument. This is a bug!',
       )
     } else {
-      return isAssignable({ source: argumentType, target }) ?
+      return (
+          isAssignable({
+            source: argumentType,
+            target,
+            rigidTypeParameters: noRigidTypeParameters,
+          })
+        ) ?
           makeUnionType(['true'])
         : types.boolean
     }
@@ -59,7 +72,13 @@ export const computeFromReturnType =
         '`from` function received more than one argument. This is a bug!',
       )
     } else {
-      return isAssignable({ source: argumentType, target: elementType }) ?
+      return (
+          isAssignable({
+            source: argumentType,
+            target: elementType,
+            rigidTypeParameters: noRigidTypeParameters,
+          })
+        ) ?
           makeObjectType({ tag: makeUnionType(['some']), value: argumentType })
         : optionType(elementType)
     }

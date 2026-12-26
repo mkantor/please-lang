@@ -5,6 +5,7 @@ import {
   elaborateOperands,
   isAssignable,
   readCheckExpression,
+  rigidTypeParameterIdentities,
   stringifyResolvedTypeForEndUser,
   stringifySemanticGraphForEndUser,
   type Expression,
@@ -46,17 +47,27 @@ const check = ({
           attachSpanIfAbsent(subContextForType),
         ),
         targetType =>
-          isAssignable({ source: valueAsType, target: targetType }) ?
-            either.makeRight(value)
-            // The value is what failed the check, so blame it specifically.
-          : either.makeLeft(
-              attachSpanIfAbsent(subContextForValue)({
-                kind: 'typeMismatch',
-                message: `the value \`${stringifySemanticGraphForEndUser(
-                  value,
-                )}\` ${isSingletonType(valueAsType) ? '' : `(inferred to have type \`${stringifyResolvedTypeForEndUser(valueAsType)}\`) `}is not assignable to the type \`${stringifyResolvedTypeForEndUser(targetType)}\``,
-              }),
-            ),
+          either.flatMap(
+            rigidTypeParameterIdentities(context),
+            rigidTypeParameters =>
+              (
+                isAssignable({
+                  source: valueAsType,
+                  target: targetType,
+                  rigidTypeParameters,
+                })
+              ) ?
+                either.makeRight(value)
+                // The value is what failed the check, so blame it specifically.
+              : either.makeLeft(
+                  attachSpanIfAbsent(subContextForValue)({
+                    kind: 'typeMismatch',
+                    message: `the value \`${stringifySemanticGraphForEndUser(
+                      value,
+                    )}\` ${isSingletonType(valueAsType) ? '' : `(inferred to have type \`${stringifyResolvedTypeForEndUser(valueAsType)}\`) `}is not assignable to the type \`${stringifyResolvedTypeForEndUser(targetType)}\``,
+                  }),
+                ),
+          ),
       ),
   )
 }

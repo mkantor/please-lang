@@ -30,18 +30,22 @@ import {
 import {
   makeFunctionType,
   makeIntrinsicApplicationType,
+  rigidTypeParameterIdentities,
   rigidTypeParameterIdentitiesOrAllWithin,
   type FunctionType,
   type Type,
   type TypeParameter,
 } from '../type-system.js'
 import { typeFromSemanticGraph } from '../type-system/literal-type.js'
-import { isAssignable } from '../type-system/subtyping.js'
+import {
+  isAssignable,
+  noRigidTypeParameters,
+} from '../type-system/subtyping.js'
 import { containedTypeParameters } from '../type-system/type-parameter-analysis.js'
 import {
   argumentWithOwnTypeParametersInstantiated,
   getTypesForTypeParameters,
-  replaceAllTypeParametersWithTheirConstraints,
+  replaceFlexibleTypeParametersWithTheirConstraints,
   supplyTypeArguments,
 } from '../type-system/type-substitution.js'
 import {
@@ -82,12 +86,21 @@ export const applyValidatingParameterType = (
   either.flatMap(
     typeFromSemanticGraph(argument, { objectsAreExact: true }),
     argumentType => {
-      // Values are never directly assignable to (rigid) type parameters, so
-      // validate against the parameter's bound instead.
-      const parameterBound = replaceAllTypeParametersWithTheirConstraints(
+      const rigidTypeParameters =
+        rigidTypeParametersWhereApplied(contextOfApplication)
+      // Values are never directly assignable to flexible type parameters, so
+      // validate against their constraints instead.
+      const parameterBound = replaceFlexibleTypeParametersWithTheirConstraints(
         functionNode.signature.parameter,
+        rigidTypeParameters,
       )
-      return isAssignable({ source: argumentType, target: parameterBound }) ?
+      return (
+          isAssignable({
+            source: argumentType,
+            target: parameterBound,
+            rigidTypeParameters,
+          })
+        ) ?
           functionNode(
             argument,
             contextForTailCallFromWithinStdlib(contextOfApplication),
@@ -99,6 +112,14 @@ export const applyValidatingParameterType = (
             )}\` is not assignable to the function's parameter type \`${stringifyResolvedTypeForEndUser(parameterBound)}\``,
           })
     },
+  )
+
+export const rigidTypeParametersWhereApplied = (
+  contextOfApplication: ExpressionContext,
+): ReadonlySet<symbol> =>
+  either.unwrapOrElse(
+    rigidTypeParameterIdentities(contextOfApplication),
+    _ => noRigidTypeParameters,
   )
 
 /**

@@ -11,6 +11,7 @@ import {
   isBottomType,
   makeObjectType,
   makeUnionType,
+  noRigidTypeParameters,
   simplifyType,
   types,
   unionOfTypes,
@@ -195,6 +196,7 @@ const excessClausesReachableFromKey = (
     isAssignable({
       source: keyBound,
       target: unionOfTypes(clauses.map(clause => clause.keys)),
+      rigidTypeParameters: noRigidTypeParameters,
     })
   const matchableClauses =
     clausesMatchEveryPossibleKey(excess) ? excess : (
@@ -258,6 +260,7 @@ const lookupReturnTypeForObjectType = (
                   isAssignable({
                     source: makeUnionType([key]),
                     target: keyBound,
+                    rigidTypeParameters: noRigidTypeParameters,
                   }),
                 )
                 .map(([_key, valueType]) => valueType),

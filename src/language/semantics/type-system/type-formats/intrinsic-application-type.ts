@@ -5,6 +5,11 @@ import type { NonEmptyKeyPath } from '../../key-path.js'
 import type { SemanticGraph } from '../../semantic-graph.js'
 import type { Type } from './type.js'
 
+export type IntrinsicApplicationBound = (
+  parameterTypes: readonly Type[],
+  rigidTypeParameters: ReadonlySet<symbol>,
+) => Type
+
 /**
  * A stuck application of a host-implemented standard library function. Standard
  * library functions whose return type is concrete (e.g. `:Atom ~> :Atom ~>
@@ -34,13 +39,13 @@ export type IntrinsicApplicationType = {
    * as type arguments are supplied), letting the bound narrow as arguments
    * become known.
    */
-  readonly computeUpperBound: (parameterTypes: readonly Type[]) => Type
+  readonly computeUpperBound: IntrinsicApplicationBound
   /**
    * Returns a type assignable to whatever this (stuck) application turns out to
    * be, given its current parameter types. Applications often have none, since
    * their result depends on argument values which aren't known yet.
    */
-  readonly computeLowerBound: Option<(parameterTypes: readonly Type[]) => Type>
+  readonly computeLowerBound: Option<IntrinsicApplicationBound>
   /**
    * Where the applied function is located, when it's addressable.
    */
@@ -52,8 +57,8 @@ export const makeIntrinsicApplicationType = (
   reduce: (
     argumentValues: readonly SemanticGraph[],
   ) => Either<FunctionNodeCallError, Type>,
-  computeUpperBound: (parameterTypes: readonly Type[]) => Type,
-  computeLowerBound: Option<(parameterTypes: readonly Type[]) => Type>,
+  computeUpperBound: IntrinsicApplicationBound,
+  computeLowerBound: Option<IntrinsicApplicationBound>,
   functionKeyPath: Option<NonEmptyKeyPath>,
 ): IntrinsicApplicationType => ({
   kind: 'intrinsicApplication',

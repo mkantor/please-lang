@@ -353,6 +353,7 @@ testCases(
     '{ f: (a: :Integer) => :apply(:a)((x: ?c) => :x) }',
     'f :: (?a: :Integer) ~> :a',
   ],
+  ['{ takes: (h: :Integer ~> ?r) => :h(1), f: :takes(:identity) }', 'f :: 1'],
 ])
 
 hoverCases('the name of a parameter', [

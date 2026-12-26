@@ -14,8 +14,10 @@ import {
   makeTypeParameter,
   makeUnionType,
   matchTypeFormat,
+  noRigidTypeParameters,
   types,
   unionOfTypes,
+  type IntrinsicApplicationBound,
   type Type,
 } from '../type-system.js'
 import { typeFromSemanticGraph } from '../type-system/literal-type.js'
@@ -29,6 +31,7 @@ import {
   applyTypeToArgumentType,
   concreteUpperBound,
   replaceAllTypeParametersWithTheirConstraints,
+  replaceFlexibleTypeParametersWithTheirConstraints,
 } from '../type-system/type-substitution.js'
 import {
   anyValue,
@@ -46,6 +49,7 @@ import {
   contextForCallFromWithinStdlib,
   contextForTailCallFromWithinStdlib,
   preludeFunction,
+  rigidTypeParametersWhereApplied,
 } from './stdlib-utilities.js'
 
 const identityValue = parameterTypeParameter('value')
@@ -108,15 +112,29 @@ const anyTaggedValue = typeOfParameter(taggedParameter, [])
 // against `match`'s type: with `B` as `{ [:Atom]: :Nothing ~> :Something }`,
 // `(cases: B) => (x: :Nothing) => :x` passes as `match`. To fix this, argument
 // checks would have to read the lower bound instead.
-const computeMatcheeUpperBound = ([casesType]: readonly Type[]): Type =>
+const computeMatcheeUpperBound: IntrinsicApplicationBound = (
+  [casesType],
+  rigidTypeParameters,
+) =>
   casesType === undefined ? anyTaggedValue : (
-    matcheeTypeForCases(concreteUpperBound(casesType), 'handleAnything')
+    matcheeTypeForCases(
+      concreteUpperBound(casesType),
+      rigidTypeParameters,
+      'handleAnything',
+    )
   )
 
-const computeMatcheeLowerBound = ([casesType]: readonly Type[]): Type =>
+const computeMatcheeLowerBound: IntrinsicApplicationBound = (
+  [casesType],
+  rigidTypeParameters,
+) =>
   casesType === undefined ?
     types.nothing
-  : matcheeTypeForCases(concreteUpperBound(casesType), 'handleNothing')
+  : matcheeTypeForCases(
+      concreteUpperBound(casesType),
+      rigidTypeParameters,
+      'handleNothing',
+    )
 
 const matcheeParameter: Parameter<TaggedNode> = {
   ...taggedParameter,
@@ -135,7 +153,12 @@ const matcheeParameter: Parameter<TaggedNode> = {
             })
           : either.map(
               typeFromSemanticGraph(cases, { objectsAreExact: true }),
-              casesType => matcheeTypeForCases(casesType, 'handleAnything'),
+              casesType =>
+                matcheeTypeForCases(
+                  casesType,
+                  noRigidTypeParameters,
+                  'handleAnything',
+                ),
             ),
         computeMatcheeUpperBound,
         option.makeSome(computeMatcheeLowerBound),
@@ -184,14 +207,21 @@ export const globalFunctions = {
     ],
     assumeType,
     type =>
-      either.makeRight(value =>
+      either.makeRight((value, contextOfApplication) =>
         either.flatMap(
           typeFromSemanticGraph(value, { objectsAreExact: true }),
           valueAsType =>
             either.flatMap(
               typeFromSemanticGraph(type, { objectsAreExact: false }),
               typeAsType =>
-                isAssignable({ source: valueAsType, target: typeAsType }) ?
+                (
+                  isAssignable({
+                    source: valueAsType,
+                    target: typeAsType,
+                    rigidTypeParameters:
+                      rigidTypeParametersWhereApplied(contextOfApplication),
+                  })
+                ) ?
                   either.makeRight(value)
                 : either.makeLeft({
                     kind: 'typeMismatch',
@@ -290,6 +320,7 @@ const unitValue: Atom = '_'
  */
 const matcheeTypeForCases = (
   casesType: Type,
+  rigidTypeParameters: ReadonlySet<symbol>,
   unknownCases: 'handleAnything' | 'handleNothing',
 ): Type =>
   casesType.kind !== 'object' ?
@@ -301,7 +332,7 @@ const matcheeTypeForCases = (
   : unionOfTypes(
       Object.entries(casesType.children).map(([tag, caseType]) => {
         const acceptedPayloadType = option.match(
-          payloadTypeAcceptedByCase(caseType),
+          payloadTypeAcceptedByCase(caseType, rigidTypeParameters),
           {
             none: _ =>
               unknownCases === 'handleAnything' ?
@@ -313,7 +344,13 @@ const matcheeTypeForCases = (
         )
         // A variant with no `value` passes the unit value, so `value` is only
         // required when unit wouldn't satisfy the case.
-        return isAssignable({ source: types._, target: acceptedPayloadType }) ?
+        return (
+            isAssignable({
+              source: types._,
+              target: acceptedPayloadType,
+              rigidTypeParameters,
+            })
+          ) ?
             makeObjectType({ tag: makeUnionType([tag]) }, [
               { keys: makeUnionType(['value']), values: acceptedPayloadType },
             ])
@@ -324,7 +361,10 @@ const matcheeTypeForCases = (
       }),
     )
 
-const payloadTypeAcceptedByCase = (caseType: Type): Option<Type> =>
+const payloadTypeAcceptedByCase = (
+  caseType: Type,
+  rigidTypeParameters: ReadonlySet<symbol>,
+): Option<Type> =>
   option.flatMap(
     applicableFunctionSignatures(caseType),
     // TODO: Satisfying multiple signatures would require intersection types.
@@ -332,7 +372,10 @@ const payloadTypeAcceptedByCase = (caseType: Type): Option<Type> =>
       signature === undefined || additionalSignatures.length > 0 ?
         option.none
       : option.makeSome(
-          replaceAllTypeParametersWithTheirConstraints(signature.parameter),
+          replaceFlexibleTypeParametersWithTheirConstraints(
+            signature.parameter,
+            rigidTypeParameters,
+          ),
         ),
   )
 
