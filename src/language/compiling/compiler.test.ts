@@ -2269,6 +2269,58 @@ testCases(
   ],
 
   [
+    `(b: :Boolean) =>
+      :match({
+        some: @if { :b, then: (x: :Atom) => 1, else: (x: :Integer) => :x }
+        none: _ => 0
+      })(:option.make_some(hello))`,
+    result => {
+      assert(either.isLeft(result))
+      assert.deepEqual(result.value.kind, 'typeMismatch')
+    },
+  ],
+
+  [
+    `(b: :Boolean) =>
+      :match({
+        some: @if { :b, then: (x: :Atom) => 1, else: (x: :Integer) => :x }
+        none: _ => 0
+      })(:option.make_some(5))`,
+    result => {
+      assert(either.isRight(result))
+    },
+  ],
+
+  [
+    `(b: :Boolean) =>
+      :match(
+        @if {
+          :b
+          then: { some: (x: :Atom) => 1, none: _ => 0 }
+          else: { some: (x: :Integer) => :x, none: _ => 0 }
+        }
+      )(:option.make_some(hello))`,
+    result => {
+      assert(either.isLeft(result))
+      assert.deepEqual(result.value.kind, 'typeMismatch')
+    },
+  ],
+
+  [
+    `(b: :Boolean) =>
+      :match(
+        @if {
+          :b
+          then: { some: (x: :Atom) => 1, none: _ => 0 }
+          else: { some: (x: :Integer) => :x, none: _ => 0 }
+        }
+      )(:option.make_some(5))`,
+    result => {
+      assert(either.isRight(result))
+    },
+  ],
+
+  [
     '(a: :Integer) => { f: (y: (?b: :a)) => :y, r: :f(1) }',
     result => {
       assert(either.isLeft(result))

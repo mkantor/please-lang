@@ -315,20 +315,37 @@ export const globalFunctions = {
  */
 const unitValue: Atom = '_'
 
+type UnknownCases = 'handleAnything' | 'handleNothing'
+
+const matcheeTypeForUnknownCases = (unknownCases: UnknownCases): Type =>
+  unknownCases === 'handleAnything' ? anyTaggedValue : types.nothing
+
 /**
  * The matchees which every cases object of the given type handles.
  */
 const matcheeTypeForCases = (
   casesType: Type,
   rigidTypeParameters: ReadonlySet<symbol>,
-  unknownCases: 'handleAnything' | 'handleNothing',
+  unknownCases: UnknownCases,
 ): Type =>
-  casesType.kind !== 'object' ?
-    // TODO: Cases of a union type should only accept matchees which every
-    // member handles.
-    unknownCases === 'handleAnything' ?
-      anyTaggedValue
-    : types.nothing
+  casesType.kind === 'union' && casesType.members.size > 1 ?
+    option.match(
+      narrowestType(
+        [...casesType.members].map(member =>
+          matcheeTypeForCases(
+            typeof member === 'string' ? makeUnionType([member]) : member,
+            rigidTypeParameters,
+            unknownCases,
+          ),
+        ),
+        rigidTypeParameters,
+      ),
+      {
+        none: _ => matcheeTypeForUnknownCases(unknownCases),
+        some: matcheeType => matcheeType,
+      },
+    )
+  : casesType.kind !== 'object' ? matcheeTypeForUnknownCases(unknownCases)
   : unionOfTypes(
       Object.entries(casesType.children).map(([tag, caseType]) => {
         const acceptedPayloadType = option.match(
@@ -365,19 +382,30 @@ const payloadTypeAcceptedByCase = (
   caseType: Type,
   rigidTypeParameters: ReadonlySet<symbol>,
 ): Option<Type> =>
-  option.flatMap(
-    applicableFunctionSignatures(caseType),
-    // TODO: Satisfying multiple signatures would require intersection types.
-    ([signature, ...additionalSignatures]) =>
-      signature === undefined || additionalSignatures.length > 0 ?
-        option.none
-      : option.makeSome(
-          replaceFlexibleTypeParametersWithTheirConstraints(
-            signature.parameter,
-            rigidTypeParameters,
-          ),
+  option.flatMap(applicableFunctionSignatures(caseType), signatures =>
+    narrowestType(
+      signatures.map(signature =>
+        replaceFlexibleTypeParametersWithTheirConstraints(
+          signature.parameter,
+          rigidTypeParameters,
         ),
+      ),
+      rigidTypeParameters,
+    ),
   )
+
+// TODO: This could be an intersection type.
+const narrowestType = (
+  candidates: readonly Type[],
+  rigidTypeParameters: ReadonlySet<symbol>,
+): Option<Type> => {
+  const narrowest = candidates.find(source =>
+    candidates.every(target =>
+      isAssignable({ source, target, rigidTypeParameters }),
+    ),
+  )
+  return narrowest === undefined ? option.none : option.makeSome(narrowest)
+}
 
 type TaggedVariant = {
   readonly tag: Atom
