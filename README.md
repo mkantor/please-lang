@@ -18,7 +18,7 @@ There are more example programs in [`./examples`](./examples).
 
 **This implementation of Please is a proof of concept**. There are bugs and
 missing pieces, and language syntax/semantics may change backwards-incompatibly
-on the way to an official release.
+on the way to a stable release.
 
 ### Current State
 
@@ -31,8 +31,8 @@ anemic and documentation is lacking. Editor tooling is a work in progress—the
   <img width="712" src="media/screenshot.png" alt="Screenshot" />
 </p>
 
-The current runtime is an interpreter, but the plan is to eventually add one or
-more backends to allow building native executables.
+The current runtime is an interpreter, but the plan is to add one or more
+backends to allow building native executables.
 
 ## Language Design
 
@@ -207,7 +207,7 @@ expressions_. Most of the interesting stuff that Please does involves evaluating
 keyword expressions.
 
 Under the hood, keyword expressions are modeled as objects. For example, `:foo`
-desugars to `{ 0: "@lookup", 1: { key: foo } }`. All such expressions have a
+desugars to `{ 0: "@lookup", 1: { key: foo } }`. All keyword expressions have a
 property named `0` referring to a value that is an `@`-prefixed atom (the
 keyword). Most keyword expressions also require a property named `1` to pass an
 argument to the expression. Keywords include `@apply`, `@check`, `@function`,
@@ -593,8 +593,8 @@ It strives to:
 - make it easy to pay off technical debt
 - emit programs that you have confidence in
 
-The current implementation doesn't live up to these aspirations, but hopefully
-it approaches them over time.
+The current implementation doesn't live up to these aspirations, but it will
+approach them over time.
 
 [^1]:
     Every Please program is an
