@@ -2269,6 +2269,58 @@ testCases(
   ],
 
   [
+    `(b: :Boolean) =>
+      :match({
+        some: @if { :b, then: (x: :Atom) => 1, else: (x: :Integer) => :x }
+        none: _ => 0
+      })(:option.make_some(hello))`,
+    result => {
+      assert(either.isLeft(result))
+      assert.deepEqual(result.value.kind, 'typeMismatch')
+    },
+  ],
+
+  [
+    `(b: :Boolean) =>
+      :match({
+        some: @if { :b, then: (x: :Atom) => 1, else: (x: :Integer) => :x }
+        none: _ => 0
+      })(:option.make_some(5))`,
+    result => {
+      assert(either.isRight(result))
+    },
+  ],
+
+  [
+    `(b: :Boolean) =>
+      :match(
+        @if {
+          :b
+          then: { some: (x: :Atom) => 1, none: _ => 0 }
+          else: { some: (x: :Integer) => :x, none: _ => 0 }
+        }
+      )(:option.make_some(hello))`,
+    result => {
+      assert(either.isLeft(result))
+      assert.deepEqual(result.value.kind, 'typeMismatch')
+    },
+  ],
+
+  [
+    `(b: :Boolean) =>
+      :match(
+        @if {
+          :b
+          then: { some: (x: :Atom) => 1, none: _ => 0 }
+          else: { some: (x: :Integer) => :x, none: _ => 0 }
+        }
+      )(:option.make_some(5))`,
+    result => {
+      assert(either.isRight(result))
+    },
+  ],
+
+  [
     '(a: :Integer) => { f: (y: (?b: :a)) => :y, r: :f(1) }',
     result => {
       assert(either.isLeft(result))
@@ -3382,6 +3434,68 @@ testCases(
     result => {
       assert(either.isLeft(result))
       assert.deepEqual(result.value.kind, 'typeMismatch')
+    },
+  ],
+
+  [
+    `{
+      f: (count: :Integer) => {
+        g: (value: :Integer) => { h: (y: :count) => :y }
+        r: :g(:count + 1)
+        c: :r ~ { h: :Integer ~> :Integer }
+      }
+    }`,
+    result => {
+      assert(either.isLeft(result))
+      assert.deepEqual(result.value.kind, 'typeMismatch')
+    },
+  ],
+
+  [
+    `{
+      f: (count: :Integer) => {
+        g: (value: :Integer) => { a: { h: (y: :count) => :y } }
+        r: :g(:count + 1)
+        s: :r.a.h(3)
+      }
+    }`,
+    result => {
+      assert(either.isLeft(result))
+      assert.deepEqual(result.value.kind, 'typeMismatch')
+    },
+  ],
+
+  [
+    `{
+      f: (count: :Integer) => {
+        g: (value: :Integer) => { x: :value, n: :count }
+        r: :g(:count)
+        c: :r.x ~ :count
+      }
+    }`,
+    result => {
+      assert(either.isRight(result))
+    },
+  ],
+
+  [
+    `(a: :Integer) => {
+      f: (b: :Integer) => (c: :a) => :c
+      d: :f(1)(3)
+    }`,
+    result => {
+      assert(either.isLeft(result))
+      assert.deepEqual(result.value.kind, 'typeMismatch')
+    },
+  ],
+
+  [
+    `(a: :Integer) => {
+      f: (b: :Integer) => (c: :a) => :c
+      d: :f(1)(:a)
+    }`,
+    result => {
+      assert(either.isRight(result))
     },
   ],
 

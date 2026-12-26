@@ -370,7 +370,7 @@ export const typeToSemanticGraph = (
     introducibleTypeParameterIdentities,
     typeParameterIdentitiesReferredTo,
     rememberReferenceToTypeParameter: _ => undefined,
-    withinConditional: false,
+    withinIf: false,
     typeParameterIdentitiesBoundByEnclosingFunctionTypes: new Set(),
   })
 }
@@ -391,7 +391,7 @@ const typeParameterIdentitiesReferredToWhenRendering = (
     introducibleTypeParameterIdentities,
     typeParameterIdentitiesReferredTo: option.none,
     rememberReferenceToTypeParameter: identity => referredTo.add(identity),
-    withinConditional: false,
+    withinIf: false,
     typeParameterIdentitiesBoundByEnclosingFunctionTypes: new Set(),
   })
   return referredTo
@@ -450,42 +450,46 @@ type TypeParameterRenderingState = {
    * occurrences elsewhere in the type.
    */
   readonly alreadyIntroducedTypeParameterIdentities: Set<symbol>
+
   /**
    * Names for type parameters that differ from those of the other type
    * parameters in scope even when the type parameters' own names don't. Mutable
    * for the same reason as `alreadyIntroducedTypeParameterIdentities`.
    */
   readonly typeParameterNames: Map<symbol, Atom>
+
   /**
    * Names introduced type parameters mustn't be written with, because the
    * rendered type uses them to refer to something else.
    */
   readonly reservedNames: ReadonlySet<Atom>
+
   /**
    * When present, only these type parameters are "introduced" in the rendered
    * type (displayed with their constraint); others are rendered as references.
    * When `none`, all parameters are introduced at their first occurrence.
    */
   readonly introducibleTypeParameterIdentities: Option<ReadonlySet<symbol>>
+
   /**
    * When present, all type parameters except these are written as concrete
    * types (their constraints).
    */
   readonly typeParameterIdentitiesReferredTo: Option<ReadonlySet<symbol>>
-  /**
-   * Called with a type parameter's identity for each occurrence that's a bare
-   * reference (like the `:a` in `(?a: :Integer) ~> :a`).
-   */
-  readonly rememberReferenceToTypeParameter: (identity: symbol) => void
-  /**
-   * Whether the type is in an `@if`.
-   */
-  readonly withinConditional: boolean
+
   /**
    * Type parameters that enclosing function types bind. Nested function types
    * don't bind these again, because calling the enclosing function fixes them.
    */
   readonly typeParameterIdentitiesBoundByEnclosingFunctionTypes: ReadonlySet<symbol>
+
+  /**
+   * Called with a type parameter's identity for each occurrence that's a bare
+   * reference (like the `:a` in `(?a: :Integer) ~> :a`).
+   */
+  readonly rememberReferenceToTypeParameter: (identity: symbol) => void
+
+  readonly withinIf: boolean
 }
 
 const typeToSemanticGraphImplementation = (
@@ -501,7 +505,7 @@ const typeToSemanticGraphImplementation = (
     introducibleTypeParameterIdentities,
     typeParameterIdentitiesReferredTo,
     rememberReferenceToTypeParameter,
-    withinConditional,
+    withinIf,
     typeParameterIdentitiesBoundByEnclosingFunctionTypes,
   } = state
 
@@ -566,10 +570,10 @@ const typeToSemanticGraphImplementation = (
     return rendered
   }
 
-  const recurseWithinConditional = (type: Type) =>
+  const recurseWithinIf = (type: Type) =>
     typeToSemanticGraphImplementation(type, {
       ...state,
-      withinConditional: true,
+      withinIf: true,
     })
 
   const isBoundOutsideType = (typeParameter: TypeParameter): boolean =>
@@ -579,8 +583,7 @@ const typeToSemanticGraphImplementation = (
     })
 
   const constraintIsNotWorthStating = (typeParameter: TypeParameter): boolean =>
-    withinConditional ||
-    isCanonicalTopType(typeParameter.constraint.assignableTo)
+    withinIf || isCanonicalTopType(typeParameter.constraint.assignableTo)
 
   const isReferredTo = (typeParameter: TypeParameter): boolean =>
     option.match(typeParameterIdentitiesReferredTo, {
@@ -624,18 +627,18 @@ const typeToSemanticGraphImplementation = (
   const conditionAsWritten = (condition: Type): SemanticGraph =>
     condition.kind === 'intrinsicApplication' ?
       option.match(condition.functionKeyPath, {
-        none: _ => recurseWithinConditional(condition),
+        none: _ => recurseWithinIf(condition),
         some: functionKeyPath =>
           condition.parameterTypes.reduce<SemanticGraph>(
             (partiallyApplied, parameterType) =>
               makeApplyExpression({
                 function: partiallyApplied,
-                argument: recurseWithinConditional(parameterType),
+                argument: recurseWithinIf(parameterType),
               }),
             keyPathToLookupExpression(functionKeyPath),
           ),
       })
-    : recurseWithinConditional(condition)
+    : recurseWithinIf(condition)
 
   return option.match(canonicalSpellingOf(type), {
     none: _ =>
@@ -652,8 +655,8 @@ const typeToSemanticGraphImplementation = (
             some: branches =>
               makeIfExpression({
                 condition: conditionAsWritten(type.key),
-                then: recurseWithinConditional(branches.then),
-                else: recurseWithinConditional(branches.else),
+                then: recurseWithinIf(branches.then),
+                else: recurseWithinIf(branches.else),
               }),
             none: _ =>
               makeIndexExpression({
@@ -753,22 +756,38 @@ const typeToSemanticGraphImplementation = (
                   recurseWithSameTypeParameters(firstMember)
                 )
             } else {
-              return makeUnionExpression(
-                objectNodeFromOrderedEntries(
-                  [...type.members]
-                    .flatMap(member =>
-                      membersOfRenderedType(
-                        typeof member === 'string' ? member : (
-                          recurseWithSameTypeParameters(member)
-                        ),
-                      ),
-                    )
-                    .map((renderedMember, index) => [
-                      String(index),
-                      renderedMember,
-                    ]),
+              // Distinct members can render the same, e.g. stuck intrinsic
+              // applications shown as their bounds.
+              const renderedMembers = [...type.members].flatMap(member =>
+                membersOfRenderedType(
+                  typeof member === 'string' ? member : (
+                    recurseWithSameTypeParameters(member)
+                  ),
                 ),
               )
+              const memberTexts = renderedMembers.map(renderedMember =>
+                stringifySemanticGraphForEndUser(renderedMember),
+              )
+              const distinctRenderedMembers = renderedMembers.filter(
+                (_renderedMember, index) =>
+                  memberTexts.findIndex(text => text === memberTexts[index]) ===
+                  index,
+              )
+              const [firstDistinctMember, ...remainingDistinctMembers] =
+                distinctRenderedMembers
+              return (
+                  firstDistinctMember !== undefined &&
+                    remainingDistinctMembers.length === 0
+                ) ?
+                  firstDistinctMember
+                : makeUnionExpression(
+                    objectNodeFromOrderedEntries(
+                      distinctRenderedMembers.map((renderedMember, index) => [
+                        String(index),
+                        renderedMember,
+                      ]),
+                    ),
+                  )
             }
           }
         },

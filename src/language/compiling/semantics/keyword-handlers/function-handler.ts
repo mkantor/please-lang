@@ -352,10 +352,14 @@ const apply = (
                         // Every application of this function re-elaborates the
                         // body at the same location but against a different
                         // spliced program, so what other applications cached or
-                        // recorded there would be wrong here. Use fresh maps to
-                        // keep each application isolated.
+                        // recorded there would be wrong here. Use separate maps
+                        // to keep each application isolated.
                         mutableInferenceCache: new Map(),
-                        mutableFunctionParameterCache: new Map(),
+                        // Enclosing functions' type parameters are kept, since
+                        // new ones wouldn't be rigid.
+                        mutableFunctionParameterCache: new Map(
+                          functionDefinitionContext.mutableFunctionParameterCache,
+                        ),
                         mutableBindingValues: new Map(),
                         callScopes: [
                           ...functionDefinitionContext.callScopes,
