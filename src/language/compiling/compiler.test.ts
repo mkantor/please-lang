@@ -3427,6 +3427,27 @@ testCases(
   ],
 
   [
+    `(a: :Integer) => {
+      f: (b: :Integer) => (c: :a) => :c
+      d: :f(1)(3)
+    }`,
+    result => {
+      assert(either.isLeft(result))
+      assert.deepEqual(result.value.kind, 'typeMismatch')
+    },
+  ],
+
+  [
+    `(a: :Integer) => {
+      f: (b: :Integer) => (c: :a) => :c
+      d: :f(1)(:a)
+    }`,
+    result => {
+      assert(either.isRight(result))
+    },
+  ],
+
+  [
     `{
       f: (n: :Integer) => {
         x: @if { :n > 0, then: :n, else: 0 }
