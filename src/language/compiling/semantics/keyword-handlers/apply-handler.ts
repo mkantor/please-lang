@@ -12,7 +12,6 @@ import {
   getTypesForFlexibleTypeParameters,
   inferType,
   isAssignable,
-  isExpression,
   isFunctionNode,
   makeApplyExpression,
   readApplyExpression,
@@ -30,6 +29,7 @@ import {
   type TypeParameter,
   type UnionType,
 } from '../../../semantics.js'
+import { isReference } from './index-handler.js'
 
 const checkArgumentType = (
   argumentType: Type,
@@ -279,8 +279,8 @@ export const applyKeywordHandler = (
       const argument = applyExpression[1].argument
 
       // The residual form for stuck/deferred applications. Elaborated arguments
-      // are kept, but if the function was a `@lookup` in the source it stays
-      // that way when residualizing.
+      // are kept, but if the function referred to a binding by name in the
+      // source it stays that way when residualizing.
       const residualFunction: SemanticGraph | undefined =
         context.unelaboratedExpression === undefined ?
           undefined
@@ -288,10 +288,7 @@ export const applyKeywordHandler = (
             right: unelaboratedApplyExpression => {
               const unelaboratedFunctionToApply =
                 unelaboratedApplyExpression[1].function
-              return (
-                  isExpression(unelaboratedFunctionToApply) &&
-                    unelaboratedFunctionToApply['0'] === '@lookup'
-                ) ?
+              return isReference(unelaboratedFunctionToApply) ?
                   unelaboratedFunctionToApply
                 : undefined
             },

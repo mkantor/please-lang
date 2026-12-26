@@ -99,6 +99,27 @@ export const makeFunctionNodeFromDefinition = <
   return node
 }
 
+/**
+ * `functionNode`, but serialized by `serialize`.
+ */
+export const withSerialization = (
+  functionNode: FunctionNode,
+  serialize: FunctionNode['serialize'],
+): FunctionNode => {
+  const node: FunctionNodeCallSignature & Writable<FunctionNode> = (
+    argument,
+    context,
+  ) => functionNode(argument, context)
+  node[nodeTag] = 'function'
+  node.serialize = serialize
+
+  node.signature = functionNode.signature
+  node.parameterName = functionNode.parameterName
+  node.definition = functionNode.definition
+
+  return node
+}
+
 export const serializeFunctionNode = (
   node: FunctionNode,
 ): Either<UnserializableValueError, Output> =>

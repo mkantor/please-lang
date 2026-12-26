@@ -28,3 +28,10 @@ export const isKeywordExpressionWithArgument = <Keyword extends `@${string}`>(
   (typeof node[1] === 'object' ||
     typeof node[1] === 'string' ||
     typeof node[1] === 'symbol')
+
+export const operandsOf = (
+  expression: Expression,
+): readonly SemanticGraph[] => {
+  const operands = expression[1]
+  return typeof operands === 'object' ? Object.values(operands) : []
+}

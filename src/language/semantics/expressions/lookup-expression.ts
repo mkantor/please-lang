@@ -294,6 +294,7 @@ export const lookup = ({
           mutableInferenceCache: context.mutableInferenceCache,
           mutableFunctionParameterCache: context.mutableFunctionParameterCache,
           mutableBindingValues: context.mutableBindingValues,
+          callScopes: context.callScopes,
           applicationChain: context.applicationChain,
         },
         inlineSelfReferences,
