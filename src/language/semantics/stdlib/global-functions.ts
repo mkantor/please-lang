@@ -3,8 +3,8 @@ import option, { type Option } from '@matt.kantor/option'
 import type { Atom } from '../../parsing.js'
 import { makeApplyExpression } from '../expressions/apply-expression.js'
 import {
-  stringifyResolvedTypeForEndUser,
   stringifySemanticGraphForEndUser,
+  stringifyTargetTypeForEndUser,
 } from '../semantic-graph.js'
 import {
   isAssignable,
@@ -213,22 +213,24 @@ export const globalFunctions = {
           valueAsType =>
             either.flatMap(
               typeFromSemanticGraph(type, { objectsAreExact: false }),
-              typeAsType =>
-                (
-                  isAssignable({
-                    source: valueAsType,
-                    target: typeAsType,
-                    rigidTypeParameters:
-                      rigidTypeParametersWhereApplied(contextOfApplication),
-                  })
-                ) ?
-                  either.makeRight(value)
-                : either.makeLeft({
-                    kind: 'typeMismatch',
-                    message: `the value \`${stringifySemanticGraphForEndUser(
-                      value,
-                    )}\` is not assignable to the type \`${stringifyResolvedTypeForEndUser(typeAsType)}\``,
-                  }),
+              typeAsType => {
+                const rigidTypeParameters =
+                  rigidTypeParametersWhereApplied(contextOfApplication)
+                return (
+                    isAssignable({
+                      source: valueAsType,
+                      target: typeAsType,
+                      rigidTypeParameters,
+                    })
+                  ) ?
+                    either.makeRight(value)
+                  : either.makeLeft({
+                      kind: 'typeMismatch',
+                      message: `the value \`${stringifySemanticGraphForEndUser(
+                        value,
+                      )}\` is not assignable to the type \`${stringifyTargetTypeForEndUser(typeAsType, rigidTypeParameters)}\``,
+                    })
+              },
             ),
         ),
       ),

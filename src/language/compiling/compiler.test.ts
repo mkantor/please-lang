@@ -2321,7 +2321,24 @@ testCases(
   ],
 
   [
+    `(a: :Integer) =>
+      :match({ some: (x: :a + 1) => :x, none: _ => 0 })(:option.make_some(5))`,
+    result => {
+      assert(either.isLeft(result))
+      assert.deepEqual(result.value.kind, 'typeMismatch')
+    },
+  ],
+
+  [
     '(a: :Integer) => { f: (y: (?b: :a)) => :y, r: :f(1) }',
+    result => {
+      assert(either.isLeft(result))
+      assert.deepEqual(result.value.kind, 'typeMismatch')
+    },
+  ],
+
+  [
+    '(a: :Integer) => { f: (y: (?b: :a + 1)) => :y, r: :f(5) }',
     result => {
       assert(either.isLeft(result))
       assert.deepEqual(result.value.kind, 'typeMismatch')
@@ -2389,6 +2406,17 @@ testCases(
       k: (a: :Integer) =>
         :match({ some: (x: :a) => :x, none: _ => 0 })(:option.make_some(:a))
       r: :k(2)
+    }.r`,
+    success('2'),
+  ],
+
+  [
+    `{
+      k: (a: :Integer) =>
+        :match({ some: (x: :a + 1) => :x, none: _ => 0 })(
+          :option.make_some(:a + 1)
+        )
+      r: :k(1)
     }.r`,
     success('2'),
   ],
@@ -3493,6 +3521,191 @@ testCases(
     `(a: :Integer) => {
       f: (b: :Integer) => (c: :a) => :c
       d: :f(1)(:a)
+    }`,
+    result => {
+      assert(either.isRight(result))
+    },
+  ],
+
+  [
+    `{
+      f: (count: :Integer) => {
+        g: (value: :Integer) => { h: (y: :value) => :y, n: :count }
+        r: :g(:count + 1)
+        c: :r ~ { h: :Integer ~> :Integer }
+      }
+    }`,
+    result => {
+      assert(either.isLeft(result))
+      assert.deepEqual(result.value.kind, 'typeMismatch')
+    },
+  ],
+
+  [
+    `{
+      f: (count: :Integer) => {
+        g: (value: :Integer) => { h: (y: :value) => :y }
+        r: :g(:count + 1)
+        c: :r ~ { h: :Integer ~> :Integer }
+      }
+    }`,
+    result => {
+      assert(either.isLeft(result))
+      assert.deepEqual(result.value.kind, 'typeMismatch')
+    },
+  ],
+
+  [
+    `{
+      f: (o: (?t: { a: :Integer })) => {
+        g: (p: { a: :Integer }) => { h: (y: :p.a) => :y, b: :o }
+        r: :g(:o)
+        c: :r ~ { h: :Integer ~> :Integer }
+      }
+    }`,
+    result => {
+      assert(either.isLeft(result))
+      assert.deepEqual(result.value.kind, 'typeMismatch')
+    },
+  ],
+
+  [
+    `{
+      f: (count: :Integer) => {
+        g: (value: :Integer) => { h: (y: :value) => :y, n: :count }
+        r: :g(:count + 1)
+      }
+      k: (m: :Integer) => {
+        s: :f(:m).r
+        c: :s ~ { h: :Integer ~> :Integer }
+      }
+    }`,
+    result => {
+      assert(either.isLeft(result))
+      assert.deepEqual(result.value.kind, 'typeMismatch')
+    },
+  ],
+
+  [
+    `{
+      f: (count: :Integer) => {
+        g: (value: :Integer) => (other: (?b: :value)) => :other
+        r: :g(:count + 1)
+        c: :r ~ (:Integer ~> :Integer)
+      }
+    }`,
+    result => {
+      assert(either.isLeft(result))
+      assert.deepEqual(result.value.kind, 'typeMismatch')
+    },
+  ],
+
+  [
+    `{
+      f: (o: (?t: { a: :Integer, tag: x } | { a: :Integer, tag: y })) => {
+        g: (p: { a: :Integer }) => { h: (y: :p.a) => :y }
+        r: :g(:o)
+        c: :r ~ { h: :Integer ~> :Integer }
+      }
+    }`,
+    result => {
+      assert(either.isLeft(result))
+      assert.deepEqual(result.value.kind, 'typeMismatch')
+    },
+  ],
+
+  [
+    `{
+      f: (count: :Integer) => (mk: (n: :Integer) => { v: :n, c: :count }) => {
+        k: (x: { v: :Integer, c: :Integer }) => (y: :x.v) => :y
+        r: :k(:mk(5))(5)
+      }
+    }`,
+    result => {
+      assert(either.isRight(result))
+    },
+  ],
+
+  [
+    `{
+      f: (count: :Integer) => {
+        g: (value: :Integer) => { x: :value, n: :count }
+        y: { x: :count + 1, n: :count } ~ :g(:count + 1)
+      }
+    }`,
+    result => {
+      assert(either.isRight(result))
+    },
+  ],
+
+  [
+    `{
+      f: (count: :Integer) => {
+        g: (value: :Integer) => { x: :value, n: :count }
+        y: { x: :count + 2, n: :count } ~ :g(:count + 1)
+      }
+    }`,
+    result => {
+      assert(either.isLeft(result))
+      assert.deepEqual(result.value.kind, 'typeMismatch')
+    },
+  ],
+
+  [
+    `{
+      f: (n: :Integer) => (h: :Integer ~> { v: :Integer }) => {
+        g: (o: { v: ?a }) => { k: (y: :a) => 5, n: :n }
+        r: { k: (y: 5) => 5, n: :n } ~ :g(:h(1))
+      }
+    }`,
+    result => {
+      assert(either.isLeft(result))
+      assert.deepEqual(result.value.kind, 'typeMismatch')
+    },
+  ],
+
+  [
+    `{
+      f: (h: :Integer ~> :Integer) => {
+        g: (v: ?a) => { x: :v, k: (y: :a) => :y }
+        r: :g(:h(1)).k(:h(1))
+      }
+    }`,
+    result => {
+      assert(either.isRight(result))
+    },
+  ],
+
+  [
+    `{
+      f: (n: :Integer) => (m: :Integer) => :n + :m
+      g: (n: :Integer) => (m: :Integer) => :n + :m
+      r: :f ~ :g
+    }`,
+    result => {
+      assert(either.isRight(result))
+    },
+  ],
+
+  // These take exponential time if any level is checked more than once.
+  [
+    `{
+      f: (x: :Integer) => {
+        g: (y: :x + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1) => :y
+        r: :g(:x + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1)
+      }
+    }`,
+    result => {
+      assert(either.isRight(result))
+    },
+  ],
+
+  [
+    `{
+      f: (count: :Integer) => {
+        g: (value: :Integer) => :value + :count
+        r: :g(:g(:g(:g(:g(:g(:g(:g(:g(:g(:g(:g(:g(:g(:g(:g(:g(:g(:g(:g(:g(:g(:g(:g(:g(:g(:g(:g(:g(:g(1))))))))))))))))))))))))))))))
+      }
     }`,
     result => {
       assert(either.isRight(result))

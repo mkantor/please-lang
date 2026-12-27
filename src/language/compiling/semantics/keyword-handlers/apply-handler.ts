@@ -17,6 +17,7 @@ import {
   readApplyExpression,
   rigidTypeParameterIdentities,
   stringifyResolvedTypeForEndUser,
+  stringifyTargetTypeForEndUser,
   supplyTypeArgument,
   supplyTypeArguments,
   typeParameterAssignableToConstraintKey,
@@ -109,18 +110,9 @@ const checkArgumentType = (
             ) ?
               parameterType.constraint.assignableTo
             : parameterType
-          // Compute upper bounds here because rendering doesn't know which type
-          // parameters are rigid.
-          const simplifiedParameterType =
-            parameterTypeOrConstraint.kind === 'intrinsicApplication' ?
-              parameterTypeOrConstraint.computeUpperBound(
-                parameterTypeOrConstraint.parameterTypes,
-                rigidTypeParameters,
-              )
-            : parameterTypeOrConstraint
           return either.makeLeft({
             kind: 'typeMismatch',
-            message: `argument with type \`${stringifyResolvedTypeForEndUser(asWrittenInAnnotations(argumentType))}\` is not assignable to the parameter type \`${stringifyResolvedTypeForEndUser(asWrittenInAnnotations(simplifiedParameterType))}\``,
+            message: `argument with type \`${stringifyResolvedTypeForEndUser(asWrittenInAnnotations(argumentType))}\` is not assignable to the parameter type \`${stringifyTargetTypeForEndUser(asWrittenInAnnotations(parameterTypeOrConstraint), rigidTypeParameters)}\``,
           })
         },
         some: alternatives =>

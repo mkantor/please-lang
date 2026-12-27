@@ -8,6 +8,7 @@ import {
   rigidTypeParameterIdentities,
   stringifyResolvedTypeForEndUser,
   stringifySemanticGraphForEndUser,
+  stringifyTargetTypeForEndUser,
   type Expression,
   type ExpressionContext,
   type SemanticGraph,
@@ -64,7 +65,7 @@ const check = ({
                     kind: 'typeMismatch',
                     message: `the value \`${stringifySemanticGraphForEndUser(
                       value,
-                    )}\` ${isSingletonType(valueAsType) ? '' : `(inferred to have type \`${stringifyResolvedTypeForEndUser(valueAsType)}\`) `}is not assignable to the type \`${stringifyResolvedTypeForEndUser(targetType)}\``,
+                    )}\` ${isSingletonType(valueAsType) ? '' : `(inferred to have type \`${stringifyResolvedTypeForEndUser(valueAsType)}\`) `}is not assignable to the type \`${stringifyTargetTypeForEndUser(targetType, rigidTypeParameters)}\``,
                   }),
                 ),
           ),

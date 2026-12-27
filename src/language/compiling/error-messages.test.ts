@@ -60,6 +60,51 @@ suite('stuck applications are resolved in error messages', () => {
   })
 })
 
+suite('targets are not reported as accepting more than they do', () => {
+  test('a stuck prelude function call is reported as it is written', () => {
+    assertMessageContains(
+      '(a: :Integer) => (5 ~ (:a + 1))',
+      'the value `5` is not assignable to the type `(?a: :Integer) integer.add 1`',
+    )
+    assertMessageContains(
+      '(a: :Integer) => (true ~ (:a > 1))',
+      'the value `true` is not assignable to the type `(?a: :Integer) integer.is_greater_than 1`',
+    )
+  })
+
+  test("a parameter type is reported in terms of the function's own argument", () => {
+    assertMessageContains(
+      `(a: :Integer) => {
+        g: (b: :Integer) => (c: :b) => :c
+        r: :g(:a + 1)(3)
+      }`,
+      'argument with type `3` is not assignable to the parameter type `(?a: :Integer) integer.add 1`',
+    )
+  })
+
+  test("a `match` case's parameter type is reported as it is written", () => {
+    assertMessageContains(
+      `(a: :Integer) =>
+        :match({ b: (x: :a + 1) => :x })({ tag: b, value: 5 })`,
+      'parameter type `{ tag: b, value: (?a: :Integer) integer.add 1 }`',
+    )
+  })
+
+  test('a call which cannot be written is reported as its lower bound', () => {
+    assertMessageContains(
+      '(b: :Boolean) => (x ~ :atom.append(@if { :b, then: a, else: c })(x))',
+      'the value `x` is not assignable to the type `:Nothing`',
+    )
+  })
+
+  test("a target's own parameter is reported as it is written", () => {
+    assertMessageContains(
+      '(a: :Integer) => (((x: 1) => 1) ~ ((:a + 1) ~> 1))',
+      'is not assignable to the type `((?a: :Integer) integer.add 1) ~> 1`',
+    )
+  })
+})
+
 suite('unresolved conditionals are reported as `@if`s', () => {
   test('`@if`-shaped types are reported with `@if` syntax', () => {
     assertMessageContains(

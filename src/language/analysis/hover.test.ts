@@ -73,6 +73,47 @@ testCases(
 testCases(
   (source: string) => hoverIn(source, 'f:'),
   source => source,
+)('intrinsic applications where they occur contravariantly', [
+  [
+    '{ f: (count: :Integer) => (y: :count + 1) => :y }',
+    'f :: (?count: :Integer) ~> (:count integer.add 1) ~> :Integer',
+  ],
+  [
+    '{ f: :match({ some: (a: :Integer) => :a, none: _ => 0 }) }',
+    'f :: (?matchee: :Option(:Integer)) ~> :Integer',
+  ],
+  [
+    '{ f: (b: :Boolean) => (y: :atom.append(@if { :b, then: a, else: c })(x)) => :y }',
+    'f :: :Boolean ~> :Nothing ~> :Atom',
+  ],
+])
+
+hoverCases('stuck arguments', [
+  [
+    [
+      '(n: :NaturalNumber) => (divisor: :NaturalNumber) => @if { :divisor * :divisor > :n, then: true, else: false }',
+      '@if',
+    ],
+    [
+      '@if { :divisor * :divisor > :n, then: true, else: false } :: @if {',
+      '  condition: :divisor integer.multiply :divisor integer.is_greater_than :n',
+      '  then: true',
+      '  else: false',
+      '}',
+    ].join('\n'),
+  ],
+  [
+    [
+      '{ f: (count: :Integer) => { g: (value: :Integer) => { h: (y: :value) => :y }, r: :g(:count + 1) } }',
+      'r:',
+    ],
+    'r :: {| h: ((:count ~ :Integer) integer.add 1) ~> :Integer |}',
+  ],
+])
+
+testCases(
+  (source: string) => hoverIn(source, 'f:'),
+  source => source,
 )('types simplified for display', [
   ['{ f: :Integer | :Atom }', 'f :: :Atom'],
   ['{ f: { a: 1 } | { a: 2 } }', 'f :: {| a: 1 | 2 |}'],

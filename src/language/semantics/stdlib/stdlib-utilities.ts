@@ -23,8 +23,8 @@ import type { ObjectNode } from '../object-node.js'
 import { nodeTag } from '../semantic-graph-node-tag.js'
 import {
   containsAnyUnelaboratedNodes,
-  stringifyResolvedTypeForEndUser,
   stringifySemanticGraphForEndUser,
+  stringifyTargetTypeForEndUser,
   type SemanticGraph,
 } from '../semantic-graph.js'
 import {
@@ -44,9 +44,9 @@ import {
 import { containedTypeParameters } from '../type-system/type-parameter-analysis.js'
 import {
   argumentWithOwnTypeParametersInstantiated,
-  getTypesForTypeParameters,
+  inferTypeArguments,
   replaceFlexibleTypeParametersWithTheirConstraints,
-  supplyTypeArguments,
+  supplyInferredTypeArguments,
 } from '../type-system/type-substitution.js'
 import {
   parameterTypeDependsOnPrecedingParameters,
@@ -109,7 +109,7 @@ export const applyValidatingParameterType = (
             kind: 'typeMismatch',
             message: `the value \`${stringifySemanticGraphForEndUser(
               argument,
-            )}\` is not assignable to the function's parameter type \`${stringifyResolvedTypeForEndUser(parameterBound)}\``,
+            )}\` is not assignable to the function's parameter type \`${stringifyTargetTypeForEndUser(parameterBound, rigidTypeParameters)}\``,
           })
     },
   )
@@ -516,9 +516,9 @@ const refineReturnedFunctionType = (
   either.flatMap(
     typeFromSemanticGraph(argument, { objectsAreExact: true }),
     argumentType => {
-      const refinedReturnType = supplyTypeArguments(
+      const refinedReturnType = supplyInferredTypeArguments(
         returnedType,
-        getTypesForTypeParameters({
+        inferTypeArguments({
           parameterType,
           argumentType: argumentWithOwnTypeParametersInstantiated({
             argumentType,

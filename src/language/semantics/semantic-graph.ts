@@ -45,6 +45,12 @@ import {
   functionParameterKey,
   functionReturnKey,
   isCanonicalTopType,
+  isSingleAtom,
+  makeApplicationType,
+  makeFunctionType,
+  makeIndexedAccessType,
+  makeObjectType,
+  makeUnionType,
   matchTypeFormat,
   noRigidTypeParameters,
   simplifyType,
@@ -52,9 +58,11 @@ import {
   typeParameterIdentitiesWithinFunctionParameters,
   typeParameterIdentitiesWithinType,
   types,
+  unionOfTypes,
   withStuckApplicationsResolved,
   type FunctionType,
   type IndexedAccessType,
+  type IntrinsicApplicationType,
   type TypeKeyPath,
 } from './type-system.js'
 import {
@@ -337,6 +345,7 @@ export const typeToSemanticGraph = (
   const type = simplifyType(unsimplifiedType)
   const typeParametersWithinFunctionParameters =
     typeParameterIdentitiesWithinFunctionParameters(type)
+  const isTarget = options.isTarget === true
   const typeParametersInScope = options.typeParametersInScope ?? new Set()
   const introducibleTypeParameterIdentities =
     options.typeParametersInScope === undefined ?
@@ -352,6 +361,7 @@ export const typeToSemanticGraph = (
         typeParameterIdentitiesReferredToWhenRendering(
           type,
           introducibleTypeParameterIdentities,
+          isTarget,
         ).union(
           typeParametersWithinFunctionParameters.intersection(
             typeParametersInScope,
@@ -371,6 +381,8 @@ export const typeToSemanticGraph = (
     typeParameterIdentitiesReferredTo,
     rememberReferenceToTypeParameter: _ => undefined,
     withinIf: false,
+    withinTarget: isTarget,
+    withinContravariantPosition: isTarget,
     typeParameterIdentitiesBoundByEnclosingFunctionTypes: new Set(),
   })
 }
@@ -382,6 +394,7 @@ export const typeToSemanticGraph = (
 const typeParameterIdentitiesReferredToWhenRendering = (
   type: Type,
   introducibleTypeParameterIdentities: Option<ReadonlySet<symbol>>,
+  isTarget: boolean,
 ): ReadonlySet<symbol> => {
   const referredTo = new Set<symbol>()
   typeToSemanticGraphImplementation(type, {
@@ -392,6 +405,8 @@ const typeParameterIdentitiesReferredToWhenRendering = (
     typeParameterIdentitiesReferredTo: option.none,
     rememberReferenceToTypeParameter: identity => referredTo.add(identity),
     withinIf: false,
+    withinTarget: isTarget,
+    withinContravariantPosition: isTarget,
     typeParameterIdentitiesBoundByEnclosingFunctionTypes: new Set(),
   })
   return referredTo
@@ -490,6 +505,10 @@ type TypeParameterRenderingState = {
   readonly rememberReferenceToTypeParameter: (identity: symbol) => void
 
   readonly withinIf: boolean
+
+  readonly withinTarget: boolean
+
+  readonly withinContravariantPosition: boolean
 }
 
 const typeToSemanticGraphImplementation = (
@@ -506,6 +525,8 @@ const typeToSemanticGraphImplementation = (
     typeParameterIdentitiesReferredTo,
     rememberReferenceToTypeParameter,
     withinIf,
+    withinTarget,
+    withinContravariantPosition,
     typeParameterIdentitiesBoundByEnclosingFunctionTypes,
   } = state
 
@@ -551,7 +572,10 @@ const typeToSemanticGraphImplementation = (
           ignoredKey,
           typeToSemanticGraphImplementation(
             type.signature.parameter,
-            stateWithinFunctionType,
+            {
+              ...stateWithinFunctionType,
+              withinContravariantPosition: !withinContravariantPosition,
+            },
             true,
           ),
         ],
@@ -626,19 +650,29 @@ const typeToSemanticGraphImplementation = (
    */
   const conditionAsWritten = (condition: Type): SemanticGraph =>
     condition.kind === 'intrinsicApplication' ?
-      option.match(condition.functionKeyPath, {
-        none: _ => recurseWithinIf(condition),
-        some: functionKeyPath =>
-          condition.parameterTypes.reduce<SemanticGraph>(
-            (partiallyApplied, parameterType) =>
-              makeApplyExpression({
-                function: partiallyApplied,
-                argument: recurseWithinIf(parameterType),
-              }),
-            keyPathToLookupExpression(functionKeyPath),
-          ),
-      })
+      option.match(
+        intrinsicApplicationAsWritten(condition, conditionAsWritten),
+        {
+          none: _ => recurseWithinIf(condition),
+          some: written => written,
+        },
+      )
     : recurseWithinIf(condition)
+
+  const intrinsicApplicationAsWritten = (
+    application: IntrinsicApplicationType,
+    renderArgument: (argument: Type) => SemanticGraph,
+  ): Option<SemanticGraph> =>
+    option.map(application.functionKeyPath, functionKeyPath =>
+      application.parameterTypes.reduce<SemanticGraph>(
+        (partiallyApplied, parameterType) =>
+          makeApplyExpression({
+            function: partiallyApplied,
+            argument: renderArgument(parameterType),
+          }),
+        keyPathToLookupExpression(functionKeyPath),
+      ),
+    )
 
   return option.match(canonicalSpellingOf(type), {
     none: _ =>
@@ -696,13 +730,21 @@ const typeToSemanticGraphImplementation = (
               )
             )
         },
-        // TODO: Display intrinsic applications as written (like `@if`
-        // conditions). The upper bound is only correct for a source, which can
-        // result in confusing error messages like "the value `true` is not
-        // assignable to the type `:Boolean`".
         intrinsicApplication: type =>
-          recurseWithSameTypeParameters(
-            type.computeUpperBound(type.parameterTypes, noRigidTypeParameters),
+          option.match(
+            (
+              (withinTarget || withinContravariantPosition) &&
+                canBeWrittenAsCall(type)
+            ) ?
+              intrinsicApplicationAsWritten(type, recurseWithSameTypeParameters)
+            : option.none,
+            {
+              none: _ =>
+                recurseWithSameTypeParameters(
+                  boundToDisplay(type, withinContravariantPosition),
+                ),
+              some: written => written,
+            },
           ),
         opaque: type => typeSymbolToSemanticGraph(type.symbol),
         parameter: type => {
@@ -821,6 +863,11 @@ export type TypeRenderingOptions = {
    * `(?top: {}) ~> (?base: {}) ~> {}`.
    */
   readonly unreferencedTypeParametersAsConstraints?: boolean
+  /**
+   * Whether the type is an assignability target (something else was checked
+   * against it).
+   */
+  readonly isTarget?: boolean
 }
 
 const membersOfRenderedType = (
@@ -857,6 +904,127 @@ export const stringifyResolvedTypeForEndUser = (
     notation,
     options,
   )
+
+/**
+ * Like `stringifyResolvedTypeForEndUser`, but for an assignability target.
+ */
+export const stringifyTargetTypeForEndUser = (
+  type: Type,
+  rigidTypeParameters: ReadonlySet<symbol>,
+): string =>
+  stringifyResolvedTypeForEndUser(
+    // Compute this bound here because rendering doesn't know which type
+    // parameters are rigid.
+    type.kind === 'intrinsicApplication' && !canBeWrittenAsCall(type) ?
+      lowerBoundToDisplay(type, rigidTypeParameters)
+    : type,
+    inlinePlz,
+    { isTarget: true },
+  )
+
+/**
+ * `type` with its stuck types replaced by what `stringifyResolvedTypeForEndUser`
+ * shows for them.
+ */
+export const typeAsDisplayed = (type: Type): Type =>
+  withIntrinsicApplicationsAsDisplayed(
+    withStuckApplicationsResolved(type),
+    false,
+  )
+
+const withIntrinsicApplicationsAsDisplayed = (
+  type: Type,
+  withinContravariantPosition: boolean,
+): Type => {
+  const asDisplayed = (part: Type): Type =>
+    withIntrinsicApplicationsAsDisplayed(part, withinContravariantPosition)
+  // Avoid infinite recursion when we hit the top type.
+  return isCanonicalTopType(type) ? type : (
+      matchTypeFormat<Type>(type, {
+        application: type =>
+          makeApplicationType(
+            asDisplayed(type.function),
+            asDisplayed(type.argument),
+            type.parametersStuckOn,
+          ),
+        function: type =>
+          makeFunctionType({
+            parameter: withIntrinsicApplicationsAsDisplayed(
+              type.signature.parameter,
+              !withinContravariantPosition,
+            ),
+            return: asDisplayed(type.signature.return),
+          }),
+        indexedAccess: type =>
+          makeIndexedAccessType(asDisplayed(type.object), type.key),
+        intrinsicApplication: type =>
+          withinContravariantPosition && canBeWrittenAsCall(type) ? type : (
+            asDisplayed(boundToDisplay(type, withinContravariantPosition))
+          ),
+        object: type =>
+          makeObjectType(
+            Object.fromEntries(
+              Object.entries(type.children).map(([key, child]) => [
+                key,
+                asDisplayed(child),
+              ]),
+            ),
+            type.excess.map(clause => ({
+              keys: asDisplayed(clause.keys),
+              values: asDisplayed(clause.values),
+            })),
+          ),
+        opaque: type => type,
+        parameter: type => type,
+        union: type =>
+          unionOfTypes(
+            [...type.members].map(member =>
+              typeof member === 'string' ?
+                makeUnionType([member])
+              : asDisplayed(member),
+            ),
+          ),
+      })
+    )
+}
+
+/**
+ * Whether an intrinsic application reads back as itself when written as a call.
+ */
+const canBeWrittenAsCall = (application: IntrinsicApplicationType): boolean =>
+  option.match(application.functionKeyPath, {
+    none: _ => false,
+    some: _ =>
+      application.parameterTypes.every(
+        parameterType =>
+          parameterType.kind === 'parameter' ||
+          isSingleAtom(parameterType) ||
+          (parameterType.kind === 'intrinsicApplication' &&
+            canBeWrittenAsCall(parameterType)),
+      ),
+  })
+
+const boundToDisplay = (
+  application: IntrinsicApplicationType,
+  withinContravariantPosition: boolean,
+): Type =>
+  // An upper bound would be too wide in a contravariant position.
+  withinContravariantPosition ?
+    lowerBoundToDisplay(application, noRigidTypeParameters)
+  : application.computeUpperBound(
+      application.parameterTypes,
+      noRigidTypeParameters,
+    )
+
+const lowerBoundToDisplay = (
+  application: IntrinsicApplicationType,
+  rigidTypeParameters: ReadonlySet<symbol>,
+): Type =>
+  option.match(application.computeLowerBound, {
+    none: _ => types.nothing,
+    some: computeLowerBound =>
+      computeLowerBound(application.parameterTypes, rigidTypeParameters),
+  })
 
 export const typeSymbolToSemanticGraph = (typeSymbol: TypeSymbol): ObjectNode =>
   makeLookupExpression(
