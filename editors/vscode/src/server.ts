@@ -178,8 +178,8 @@ const hoverForPosition = (
           some: ({ span, type }) => ({
             contents: {
               kind: MarkupKind.Markdown,
-              // The code block gets syntax highlighting.
-              value: ['```plz', type, '```'].join('\n'),
+              // Indented text is a code block (with plz syntax highlighting).
+              value: type.replace(/^(?!\n)/gm, '    '),
             },
             range: rangeOfSpan(source, span),
           }),
