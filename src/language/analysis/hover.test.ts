@@ -210,6 +210,10 @@ hoverCases('type parameters simplified to their constraint', [
     ['(a: :Integer) => { b: { :a, :a }, c: { :b, :b } }', 'c:'],
     'c :: {| {| (:a ~ :Integer), :a |}, {| :a, :a |} |}',
   ],
+  [
+    ['(key: a | b) => { a: 1, b: 2 }.(:key)', '{ a: 1'],
+    '{ a: 1, b: 2 }.(:key) :: 1 | 2',
+  ],
   [['x => { value: :x }', '{ value'], '{ value: :x } :: {| value: :x |}'],
   [
     ['x => (y => { a: :x, b: :y })', '{ a'],
