@@ -109,3 +109,19 @@ suite('please CLI error reporting', () => {
     assert.equal(stdout.trim(), '2')
   })
 })
+
+suite('please CLI runtime context', () => {
+  test('looks up environment variables', async () => {
+    const { stdout } = await runPlease(
+      `@runtime { context => {
+        a: :context.environment.lookup(PATH) match {
+          none: _ => unset
+          some: _ => set
+        }
+        b: :context.environment.lookup(toString)
+      } }`,
+      ['--no-color', '--output-format=json'],
+    )
+    assert.deepEqual(JSON.parse(stdout), { a: 'set', b: { tag: 'none' } })
+  })
+})

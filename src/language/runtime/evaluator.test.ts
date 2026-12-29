@@ -1,7 +1,11 @@
 import either, { type Either } from '@matt.kantor/either'
 import assert from 'node:assert'
 import { withPhantomData } from '../../phantom-data.js'
-import { testCases, toSyntaxTree } from '../../test-utilities.test.js'
+import {
+  testCases,
+  testRuntimeContext,
+  toSyntaxTree,
+} from '../../test-utilities.test.js'
 import type { JsonValue } from '../../utility-types.js'
 import { defaultConfiguration } from '../configuration.js'
 import type { ElaborationError } from '../errors.js'
@@ -15,7 +19,7 @@ const success = (
   either.makeRight(withPhantomData<never>()(expectedOutput))
 
 const canonicalizeAndEvaluate = (input: JsonValue) =>
-  evaluate(defaultConfiguration)(toSyntaxTree(input))
+  evaluate(defaultConfiguration, testRuntimeContext)(toSyntaxTree(input))
 
 testCases(
   canonicalizeAndEvaluate,

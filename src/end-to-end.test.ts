@@ -10,6 +10,7 @@ import {
   compileWithoutSpans,
   parseAndCompileAndRun,
   testCases,
+  testRuntimeContext,
   toSyntaxTree,
   unparseAndRoundtrip,
   type ProgramResult,
@@ -40,7 +41,7 @@ const endToEnd = (input: string) => {
 
   const runtimeOutput: ProgramResult = either.flatMap(
     program,
-    evaluate(defaultConfiguration),
+    evaluate(defaultConfiguration, testRuntimeContext),
   )
 
   // These errors could be stitched into the returned `Either`'s left, but
@@ -381,22 +382,7 @@ testCases(endToEnd, code => code)('end-to-end tests', [
           }))
       })
     }`,
-    output => {
-      if (either.isLeft(output)) {
-        assert.fail(output.value.message)
-      }
-      assert(typeof output.value === 'object')
-      assert.deepEqual(
-        orderedRecord.get(output.value, 'tag'),
-        option.makeSome('some'),
-      )
-      option.match(orderedRecord.get(output.value, 'value'), {
-        none: () => assert.fail('expected `value` property'),
-        some: value => {
-          assert.equal(typeof value, 'string')
-        },
-      })
-    },
+    success({ tag: 'some', value: '/bin' }),
   ],
   [
     `(a => b => c => { :a, :b, :c })(0)(1)(2)`,
@@ -422,22 +408,7 @@ testCases(endToEnd, code => code)('end-to-end tests', [
     `@runtime { context =>
       :context.environment.lookup(PATH)
     }`,
-    output => {
-      if (either.isLeft(output)) {
-        assert.fail(output.value.message)
-      }
-      assert(typeof output.value === 'object')
-      assert.deepEqual(
-        orderedRecord.get(output.value, 'tag'),
-        option.makeSome('some'),
-      )
-      option.match(orderedRecord.get(output.value, 'value'), {
-        none: () => assert.fail('expected `value` property'),
-        some: value => {
-          assert.equal(typeof value, 'string')
-        },
-      })
-    },
+    success({ tag: 'some', value: '/bin' }),
   ],
   [
     `@if {
@@ -538,14 +509,7 @@ testCases(endToEnd, code => code)('end-to-end tests', [
           })
       )
     }`,
-    result => {
-      if (either.isLeft(result)) {
-        assert.fail(result.value.message)
-      }
-      const output = result.value
-      assert(typeof output === 'string')
-      assert(output.startsWith('PATH='))
-    },
+    success('PATH=/bin'),
   ],
   [
     `{
