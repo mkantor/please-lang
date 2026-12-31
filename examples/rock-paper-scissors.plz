@@ -1,16 +1,26 @@
-/**
- * Determines the outcome of a game of rock paper scissors.
- */
 {
-  Move: rock | paper | scissors
+  matchups: {
+    rock: {
+      rock: tie
+      paper: lose
+      scissors: win
+    }
+    paper: {
+      rock: win
+      paper: tie
+      scissors: lose
+    }
+    scissors: {
+      rock: lose
+      paper: win
+      scissors: tie
+    }
+  }
 
   versus:
-    (theirs: :Move) =>
-    (mine: :Move) => {
-      rock: { rock: tie, paper: lose, scissors: win }
-      paper: { rock: win, paper: tie, scissors: lose }
-      scissors: { rock: lose, paper: win, scissors: tie }
-    }.(:mine).(:theirs)
+    (theirs: rock | paper | scissors) =>
+    (mine: rock | paper | scissors) =>
+      :matchups.:mine.:theirs
 
   outcomes: {
     // `rock versus paper` means `:versus(paper)(rock)`.

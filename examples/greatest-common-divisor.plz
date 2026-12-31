@@ -14,7 +14,7 @@
   input: @runtime { context => {
     a: :context.arguments.lookup(a) option.flat_map :natural_number.from
     b: :context.arguments.lookup(b) option.flat_map :natural_number.from
-  } }
+  }}
 
   output: :input.a match {
     none: _ => "missing or invalid --a argument (must be a natural number)"
