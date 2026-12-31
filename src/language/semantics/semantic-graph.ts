@@ -53,6 +53,7 @@ import {
   makeUnionType,
   matchTypeFormat,
   noRigidTypeParameters,
+  replaceFlexibleTypeParametersWithTheirConstraints,
   simplifyType,
   typeParameterAssignableToConstraintKey,
   typeParameterIdentitiesWithinFunctionParameters,
@@ -692,13 +693,29 @@ const typeToSemanticGraphImplementation = (
                 then: recurseWithinIf(branches.then),
                 else: recurseWithinIf(branches.else),
               }),
-            none: _ =>
-              makeIndexExpression({
-                object: recurseWithSameTypeParameters(type.object),
-                query: objectNodeFromOrderedEntries([
-                  ['0', recurseWithSameTypeParameters(type.key)],
-                ]),
-              }),
+            none: _ => {
+              // Replacing type parameters with their constraints can make it
+              // possible to look up the property.
+              const typeToRender = option.match(
+                typeParameterIdentitiesReferredTo,
+                {
+                  none: _ => type,
+                  some: identities =>
+                    replaceFlexibleTypeParametersWithTheirConstraints(
+                      type,
+                      identities,
+                    ),
+                },
+              )
+              return typeToRender.kind === 'indexedAccess' ?
+                  makeIndexExpression({
+                    object: recurseWithSameTypeParameters(type.object),
+                    query: objectNodeFromOrderedEntries([
+                      ['0', recurseWithSameTypeParameters(type.key)],
+                    ]),
+                  })
+                : recurseWithSameTypeParameters(typeToRender)
+            },
           }),
         object: type => {
           const properties = objectNodeFromOrderedEntries(

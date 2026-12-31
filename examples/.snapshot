@@ -574,3 +574,45 @@ exports[`examples > lookup-environment-variable.plz > stdout 1`] = `
 {}
 
 `;
+
+exports[`examples > rock-paper-scissors.plz > roundtripped syntax tree 1`] = `
+{
+  Move: rock | paper | scissors
+  versus: (theirs: :Move) => (mine: :Move) => {
+    rock: {
+      rock: tie
+      paper: lose
+      scissors: win
+    }
+    paper: {
+      rock: win
+      paper: tie
+      scissors: lose
+    }
+    scissors: {
+      rock: lose
+      paper: win
+      scissors: tie
+    }
+  }.:mine.:theirs
+  outcomes: {
+    rock_versus_rock: rock versus rock
+    rock_versus_paper: rock versus paper
+    rock_versus_scissors: rock versus scissors
+  }
+}.outcomes
+
+`;
+
+exports[`examples > rock-paper-scissors.plz > stderr 1`] = `
+
+`;
+
+exports[`examples > rock-paper-scissors.plz > stdout 1`] = `
+{
+  rock_versus_rock: tie
+  rock_versus_paper: lose
+  rock_versus_scissors: win
+}
+
+`;
