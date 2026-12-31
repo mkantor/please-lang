@@ -577,8 +577,7 @@ exports[`examples > lookup-environment-variable.plz > stdout 1`] = `
 
 exports[`examples > rock-paper-scissors.plz > roundtripped syntax tree 1`] = `
 {
-  Move: rock | paper | scissors
-  versus: (theirs: :Move) => (mine: :Move) => {
+  matchups: {
     rock: {
       rock: tie
       paper: lose
@@ -594,7 +593,8 @@ exports[`examples > rock-paper-scissors.plz > roundtripped syntax tree 1`] = `
       paper: win
       scissors: tie
     }
-  }.:mine.:theirs
+  }
+  versus: (theirs: rock | paper | scissors) => (mine: rock | paper | scissors) => :matchups.:mine.:theirs
   outcomes: {
     rock_versus_rock: rock versus rock
     rock_versus_paper: rock versus paper
