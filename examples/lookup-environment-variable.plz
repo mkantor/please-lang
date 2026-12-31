@@ -1,7 +1,7 @@
 /**
   * Looks up the value of the given environment variable.
   *
-  * Usage: cat ./examples/lookup-environment-variable.plz | ./please --variable=PATH
+  * Usage: cat ./examples/lookup-environment-variable.plz | GREETING=hello ./please --variable=GREETING
   */
 @runtime { context =>
   :context.arguments.lookup(variable) match {

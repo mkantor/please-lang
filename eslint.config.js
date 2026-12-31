@@ -7,10 +7,10 @@ import tseslint from 'typescript-eslint'
 
 export default defineConfig(
   {
-    ignores: ['dist', 'dist-test', 'editors/*/dist', '*.tsbuildinfo'],
+    ignores: ['**/dist', '**/dist-test', '*.tsbuildinfo'],
   },
   {
-    files: ['src/**/*.ts', 'editors/*/src/**/*.ts'],
+    files: ['src/**/*.ts', 'editors/*/src/**/*.ts', 'playground/src/**/*.ts'],
     extends: [
       eslint.configs.recommended,
       ...tseslint.configs.strictTypeChecked,
@@ -62,7 +62,7 @@ export default defineConfig(
   {
     // `node:test` returns a Promise from `test()`/`suite()` but the runner
     // doesn't require top-level awaits.
-    files: ['src/**/*.test.ts'],
+    files: ['src/**/*.test.ts', 'playground/src/**/*.test.ts'],
     rules: {
       '@typescript-eslint/no-floating-promises': 'off',
     },

@@ -4,6 +4,9 @@ A functional programming language oriented around edge-labeled trees[^1].
 
 ## Quick Start
 
+Try Please in your browser with the
+[playground](https://mkantor.github.io/please-lang/), or run it locally:
+
 ```sh
 git clone git@github.com:mkantor/please-lang.git
 cd please-lang

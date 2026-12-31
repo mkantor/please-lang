@@ -18,7 +18,8 @@
     "please": "please"
   },
   "workspaces": [
-    "editors/vscode"
+    "editors/vscode",
+    "playground"
   ],
   "//": "The ugly `bash -c` contortions in the scripts below are to work around <https://github.com/npm/cli/issues/8583>.",
   "scripts": {
@@ -28,8 +29,8 @@
     "build": "tsc --build tsconfig.app.json --force",
     "build:all": "tsc --build --force",
     "build:grammar": "npm run build && node ./dist/language/highlighting/write-tmlanguage.js editors/vscode/syntaxes/please.tmLanguage.json",
-    "build:tests": "tsc --project tsconfig.app.json && rm -rf dist-test && cp -R dist dist-test && rm -f tsconfig.test.tsbuildinfo && tsc --build tsconfig.test.json",
-    "clean": "rm -rf dist* *.tsbuildinfo editors/*/dist editors/*/*.tsbuildinfo",
+    "build:tests": "tsc --project tsconfig.app.json && rm -rf dist-test && cp -R dist dist-test && rm -f tsconfig.test.tsbuildinfo && tsc --build tsconfig.test.json && npm run build:tests --workspace=playground",
+    "clean": "rm -rf dist* *.tsbuildinfo editors/*/dist editors/*/*.tsbuildinfo playground/dist* playground/*.tsbuildinfo",
     "lint": "eslint .; prettier --check .",
     "lint:fix": "eslint --fix .; prettier --write .",
     "test": "npm run build:tests && node --test --no-experimental-strip-types",

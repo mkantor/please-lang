@@ -1,0 +1,12 @@
+{
+  "extends": "../tsconfig.base.json",
+  "compilerOptions": {
+    "composite": false,
+    "lib": ["es2025", "dom"],
+    "module": "preserve",
+    "noEmit": true,
+    "rootDir": ".."
+  },
+  "include": ["./src/**/*.ts"],
+  "references": [{ "path": "../tsconfig.app.json" }]
+}
